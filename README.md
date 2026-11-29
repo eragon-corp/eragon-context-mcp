@@ -141,6 +141,11 @@ Add `--agent claude` or `--agent codex` to remove only that client's hook.
 Uninstall preserves user hooks and MCP registrations. If the hook file has
 had no user edits since installation, uninstall restores its original bytes
 from `.eragon-backup` or deletes a file created solely for the hook.
+If removing the Eragon hook would shift a user handler within a Codex hook
+group, uninstall reports the conflict and leaves that file unchanged so Codex
+does not ask you to re-trust the user hook. If the file changes during
+uninstall and the change is detected, uninstall leaves the edit in place and
+asks you to retry.
 
 The next sections show how to register the MCP bridge by hand.
 

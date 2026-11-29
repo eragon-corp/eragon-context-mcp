@@ -10,7 +10,7 @@
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access, lstat, mkdir, readFile, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, readFile, readlink, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -244,10 +244,13 @@ async function linkTarget(file) {
     }
     throw new Error(`${file} is a symlink loop`);
 }
-async function writeAtomically(file, contents, mode) {
+async function writeAtomically(file, contents, mode, beforeRename) {
     const staged = `${file}.eragon-tmp-${randomUUID()}`;
     try {
-        await writeFile(staged, contents, { mode, flag: "wx" });
+        await writeFile(staged, contents, { mode: 0o600, flag: "wx" });
+        await chmod(staged, mode);
+        if (beforeRename !== undefined)
+            await beforeRename();
         await rename(staged, file);
     }
     finally {
@@ -255,7 +258,7 @@ async function writeAtomically(file, contents, mode) {
     }
 }
 /** Keep a private backup and replace the whole configuration atomically. */
-async function writeConfig(file, current, next, backup = true) {
+async function writeConfig(file, current, next, backup = true, beforeRename) {
     if (current === next)
         return;
     const target = await linkTarget(file);
@@ -263,7 +266,7 @@ async function writeConfig(file, current, next, backup = true) {
     const mode = current === undefined ? 0o600 : (await stat(target)).mode & 0o777;
     if (backup && current !== undefined)
         await writeAtomically(`${file}${BACKUP_SUFFIX}`, current, 0o600);
-    await writeAtomically(target, next, mode);
+    await writeAtomically(target, next, mode, beforeRename === undefined ? undefined : () => beforeRename(target));
 }
 function hookFile(agent, env) {
     const home = env.HOME ?? env.USERPROFILE ?? homedir();
@@ -332,6 +335,9 @@ function promptHookGroups(config, file) {
         throw new Error(`${file}: hooks.${RECALL_EVENT} must be an array`);
     return groups;
 }
+function isManagedRecall(handler) {
+    return isObject(handler) && handler.type === "command" && handler.statusMessage === RECALL_STATUS;
+}
 function separateRecallHooks(groups, replacement, preserveIndexes = false) {
     const userGroups = [];
     const managed = [];
@@ -343,7 +349,7 @@ function separateRecallHooks(groups, replacement, preserveIndexes = false) {
         let changed = false;
         const handlers = [];
         for (const handler of group.hooks) {
-            if (!isObject(handler) || handler.type !== "command" || handler.statusMessage !== RECALL_STATUS) {
+            if (!isManagedRecall(handler)) {
                 handlers.push(handler);
                 continue;
             }
@@ -411,11 +417,26 @@ export async function uninstallRecallHooks(agents, env, dryRun) {
 async function uninstallRecallHook(file, dryRun, codex) {
     const current = await readOptional(file);
     const config = parseObject(current, file);
-    const { userGroups, managed } = separateRecallHooks(promptHookGroups(config, file), undefined, codex);
+    const groups = promptHookGroups(config, file);
+    if (codex && groups.some((group) => {
+        if (!isObject(group) || !Array.isArray(group.hooks))
+            return false;
+        const firstManaged = group.hooks.findIndex(isManagedRecall);
+        return firstManaged >= 0 && group.hooks.slice(firstManaged).some((handler) => !isManagedRecall(handler));
+    })) {
+        throw new Error(`${file}: the Eragon recall hook stays because removing it would require you to re-trust your own Codex hook`);
+    }
+    const { userGroups, managed } = separateRecallHooks(groups, undefined, codex);
     if (current === undefined || managed.length === 0)
         return false;
     if (dryRun)
         return true;
+    // Check after backup lookup and staging, as close to the mutation as possible.
+    const checkUnchanged = async (target) => {
+        if (await linkTarget(file) !== target || await readOptional(target) !== current) {
+            throw new Error(`${file} changed during uninstall; rerun uninstall to remove the recall hook`);
+        }
+    };
     const [handler] = managed;
     if (handler !== undefined && managed.length === 1) {
         const backupFile = `${file}${BACKUP_SUFFIX}`;
@@ -430,10 +451,13 @@ async function uninstallRecallHook(file, dryRun, codex) {
         }
         if (unchanged) {
             // A symlinked file keeps its link: only the file it points to changes.
-            if (backup === undefined)
-                await unlink(await linkTarget(file));
+            if (backup === undefined) {
+                const target = await linkTarget(file);
+                await checkUnchanged(target);
+                await unlink(target);
+            }
             else
-                await writeConfig(file, current, backup, false);
+                await writeConfig(file, current, backup, false, checkUnchanged);
             return true;
         }
     }
@@ -444,7 +468,7 @@ async function uninstallRecallHook(file, dryRun, codex) {
         hooks[RECALL_EVENT] = userGroups;
     if (Object.keys(hooks).length === 0)
         delete config.hooks;
-    await writeConfig(file, current, json(config), false);
+    await writeConfig(file, current, json(config), false, checkUnchanged);
     return true;
 }
 const run = promisify(execFile);

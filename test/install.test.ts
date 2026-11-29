@@ -308,7 +308,8 @@ if [ "$2" = add ]; then printf '%s' '${edited}' > "${file}"; fi
     const codexFile = join(home, ".codex", "hooks.json");
     const config = JSON.parse(readFileSync(codexFile, "utf8"));
     const userHandler = { type: "command", command: "user-prompt-hook" };
-    config.hooks.UserPromptSubmit[0].hooks.push(userHandler);
+    // A trailing managed handler can be removed without shifting the user's slot.
+    config.hooks.UserPromptSubmit[0].hooks.unshift(userHandler);
     config.description = "Added after install";
     writeFileSync(codexFile, JSON.stringify(config));
 
