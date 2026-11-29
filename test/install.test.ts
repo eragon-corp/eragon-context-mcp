@@ -214,7 +214,7 @@ describe("install", () => {
     writeFileSync(join(home, "bin", "claude"), `#!/bin/sh
 if [ "$2" = add ]; then printf '%s' '${edited}' > "${file}"; fi
 `);
-    const [report] = await install({ agents: ["claude-code"], gatewayUrl: GW, model: undefined, env });
+    const [report] = await install({ agents: ["claude-code"], gatewayUrl: GW, model: undefined, env, dryRun: false });
     expect(readFileSync(file, "utf8")).toBe(edited);
     expect(report?.error).toContain("changed during install");
     expect(() => readFileSync(`${file}.eragon-backup`)).toThrow(/ENOENT/);
@@ -251,7 +251,7 @@ if [ "$2" = add ]; then printf '%s' '${edited}' > "${file}"; fi
       expect(parsed.hooks.UserPromptSubmit).toHaveLength(2);
       expect(parsed.hooks.UserPromptSubmit[0]).toEqual(userPrompt);
       const handler = parsed.hooks.UserPromptSubmit[1].hooks[0];
-      expect(handler).toMatchObject({ type: "command", timeout: 3 });
+      expect(handler).toMatchObject({ type: "command", timeout: 5 });
       expect(handler.command).toContain(BIN);
       expect(handler.command).toContain(" recall-hook");
       if (file === codexFile) {
@@ -389,6 +389,60 @@ if [ "$2" = add ]; then printf '%s' '${edited}' > "${file}"; fi
     }
   });
 
+  it("uses the default Codex home for an empty CODEX_HOME", async () => {
+    const [report] = await install({ agents: ["codex"], gatewayUrl: GW, model: undefined,
+      env: { ...sandbox(["codex"]), CODEX_HOME: "" }, dryRun: true });
+    expect(report?.files).toEqual([join(home, ".codex", "config.toml"), join(home, ".codex", "hooks.json")]);
+  });
+
+  it("follows relative parent links inside a symlinked config directory", async () => {
+    const env = sandbox(["codex"]);
+    const physical = join(home, "dotfiles", "codex");
+    mkdirSync(physical, { recursive: true });
+    symlinkSync(physical, join(home, ".codex"));
+    symlinkSync("../hooks.json", join(physical, "hooks.json"));
+    const target = join(home, "dotfiles", "hooks.json");
+    writeFileSync(target, "{}");
+    const unrelated = join(home, "hooks.json");
+    writeFileSync(unrelated, '{"unrelated":true}');
+    const [report] = await install({ agents: ["codex"], gatewayUrl: GW, model: undefined, env, dryRun: false });
+    expect(report?.error).toBeUndefined();
+    expect(readFileSync(unrelated, "utf8")).toBe('{"unrelated":true}');
+    expect(readFileSync(target, "utf8")).toContain("recall-hook");
+  });
+
+  it("replaces the Codex recall handler without moving the user's hook positions", async () => {
+    const env = sandbox(["codex"]);
+    const options = { agents: ["codex"] as const, gatewayUrl: GW, model: undefined, env, dryRun: false };
+    await install(options);
+    const file = join(home, ".codex", "hooks.json");
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    const userGroup = { hooks: [{ type: "command", command: "user-hook" }] };
+    config.hooks.UserPromptSubmit.push(userGroup);
+    writeFileSync(file, JSON.stringify(config));
+    const [report] = await install({ ...options, gatewayUrl: "https://new.example/gw" });
+    expect(report?.error).toBeUndefined();
+    const groups = JSON.parse(readFileSync(file, "utf8")).hooks.UserPromptSubmit;
+    expect(groups).toHaveLength(2);
+    expect(groups[0].hooks[0].command).toContain("https://new.example/gw");
+    expect(groups[1]).toEqual(userGroup);
+  });
+
+  it("reports malformed JSON location without echoing credential text", async () => {
+    const env = sandbox(["codex"]);
+    const dir = join(home, ".codex");
+    mkdirSync(dir);
+    const file = join(dir, "hooks.json");
+    writeFileSync(file, 'fixture-secret');
+    const [report] = await install({ agents: ["codex"], gatewayUrl: GW, model: undefined, env, dryRun: false });
+    expect(report?.error).not.toContain("fixture-secret");
+    expect(report?.error).toContain(`${file} is not valid JSON`);
+    writeFileSync(file, '{\n "secret": "fixture-secret",\n ,}');
+    const [located] = await install({ agents: ["codex"], gatewayUrl: GW, model: undefined, env, dryRun: false });
+    expect(located?.error).toContain(`${file} is not valid JSON (line 3, column 2)`);
+    expect(located?.error).not.toContain("fixture-secret");
+  });
+
   it("names a malformed settings file, skips that client, and still configures the other", () => {
     const env = sandbox(["claude", "codex"]);
     const claudeFile = join(home, ".claude", "settings.json");
@@ -421,7 +475,7 @@ describe("recallHandler on Windows", () => {
     expect(recallHandler("claude-code", GW, { platform: "win32", byName: true, bin: WIN_BIN })).toMatchObject({
       command: "node",
       args: [SLASHED, "recall-hook"],
-      timeout: 3,
+      timeout: 5,
     });
   });
 

@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { addAbortSignal } from "node:stream";
 import { requestGateway } from "./client.js";
 
@@ -5,10 +7,10 @@ const MAX_RECALL_TEXT_BYTES = 16 * 1024;
 
 export const RECALL_EVENT = "UserPromptSubmit";
 /** The timeout written into each client's hook entry. The client kills the hook then and reports an error. */
-export const RECALL_TIMEOUT_SECONDS = 3;
+export const RECALL_TIMEOUT_SECONDS = 5;
 /**
  * The hook's own deadline, in milliseconds from process start. The client
- * counts its timeout from spawn, so the hook finishes half a second earlier and
+ * counts its timeout from spawn, so the hook finishes with time to spare and
  * a slow Gateway costs one silent turn without recall instead of a timeout error.
  */
 export const RECALL_DEADLINE_MS = 2500;
@@ -58,4 +60,23 @@ export async function runRecallHook(config: { gatewayUrl: string; token: string 
   } catch {
     // Recall is optional. Invalid input, cancelled I/O and network errors are silent.
   }
+}
+
+/** Keep DNS and its libuv pool in a process that can be killed at the deadline. */
+export async function superviseRecallHook(args: string[]): Promise<void> {
+  const left = recallTimeLeft();
+  if (left <= 0) return;
+  const child = spawn(process.execPath, [fileURLToPath(new URL("./recall-worker.js", import.meta.url)), ...args], {
+    stdio: ["inherit", "pipe", "ignore"],
+    windowsHide: true,
+  });
+  let output = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
+  const timeout = setTimeout(() => child.kill("SIGKILL"), recallTimeLeft());
+  const code = await new Promise<number | null>((resolve) => {
+    child.once("error", () => resolve(null));
+    child.once("close", resolve);
+  });
+  clearTimeout(timeout);
+  if (code === 0 && recallTimeLeft() > 0 && output !== "") process.stdout.write(output);
 }

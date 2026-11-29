@@ -89,8 +89,8 @@ the conversation as additional context. The Gateway can then skip duplicate
 recall, and the client keeps the recalled text in its own history for
 subsequent turns and prompt caching.
 
-Recall never holds up or blocks a prompt. The hook gives up 2.5 seconds after
-it starts, half a second inside the client's three-second hook timeout, so a
+Recall cannot reject a prompt. The hook gives up 2.5 seconds after
+the hook process starts, inside the client's five-second hook timeout, so a
 slow Gateway costs one turn without recalled context rather than a timeout
 error. A timeout, an empty recall, an older Gateway that returns 404, or any
 other failure prints nothing and exits 0, and the prompt continues as typed.
@@ -223,8 +223,8 @@ The URL is resolved in this order:
 The key is resolved in this order:
 
 1. `ERAGON_API_KEY`
-2. `ANTHROPIC_API_KEY`
-3. `ANTHROPIC_AUTH_TOKEN`
+2. `ANTHROPIC_API_KEY`, only with a matching `ANTHROPIC_BASE_URL`
+3. `ANTHROPIC_AUTH_TOKEN`, only with a matching `ANTHROPIC_BASE_URL`
 
 When `ANTHROPIC_BASE_URL` is set, the bridge refuses to start if
 `ERAGON_API_KEY` differs from the key Claude Code sends (`ANTHROPIC_API_KEY`,

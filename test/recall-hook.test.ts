@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -12,7 +15,7 @@ const EVENT = { hook_event_name: "UserPromptSubmit", prompt: "How do we review t
 /** The Gateway's recall reply, exactly as `POST /gw/v1/memory/recall` sends it (Eragon_s PR #5796): no `ok` field. */
 const REPLY = { text: TEXT, count: 2, status: "ok" };
 /** The client kills the hook at this many milliseconds after spawn and reports a timeout error. */
-const CLIENT_TIMEOUT_MS = 3000;
+const CLIENT_TIMEOUT_MS = 5000;
 
 describe("recall-hook executable", () => {
   let server: Server | undefined;
@@ -59,6 +62,31 @@ describe("recall-hook executable", () => {
       if (input !== undefined) child.stdin?.end(input);
     });
   }
+
+  it.each([
+    ["Claude Code", "ANTHROPIC_API_KEY"],
+    ["Claude Code", "ANTHROPIC_AUTH_TOKEN"],
+    ["Codex", "ANTHROPIC_API_KEY"],
+    ["Codex", "ANTHROPIC_AUTH_TOKEN"],
+  ])("does not forward a direct key from %s (%s)", async (agent, variable) => {
+    const { url, calls } = await gateway((response) => response.end(JSON.stringify(REPLY)));
+    const result = await runHook(JSON.stringify(EVENT), {
+      [variable]: "direct-provider-fixture",
+      ...(agent === "Claude Code" ? { ERAGON_GATEWAY_URL: url } : {}),
+    }, agent === "Codex" ? ["--url", url] : []);
+    expect(calls).toHaveLength(0);
+    expect(result).toMatchObject({ code: 0, stdout: "", stderr: "" });
+  });
+
+  it("recalls with a model key when the explicit URL matches ANTHROPIC_BASE_URL", async () => {
+    const { url, calls } = await gateway((response) => response.end(JSON.stringify(REPLY)));
+    const result = await runHook(JSON.stringify(EVENT), { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: TOKEN }, ["--url", url]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(result).toMatchObject({ code: 0, stderr: "", stdout: `${JSON.stringify({
+      hookSpecificOutput: { hookEventName: EVENT.hook_event_name, additionalContext: TEXT },
+    })}\n` });
+  });
 
   it.each(["Claude Code", "Codex"])("sends one authenticated POST for a %s hook event and emits the rendered block verbatim", async (agent) => {
     const { url, calls } = await gateway((response) => response.end(JSON.stringify(REPLY)));
@@ -146,7 +174,7 @@ describe("recall-hook executable", () => {
     expect(result).toMatchObject({ code: 0, stdout: "", stderr: "" });
   });
 
-  it("exits silently before the client's three-second timeout when the Gateway never answers", async () => {
+  it("exits silently before the client timeout when the Gateway never answers", async () => {
     const { url, calls } = await gateway(() => { /* Never answers. */ });
     const result = await runHook(JSON.stringify(EVENT), { ERAGON_GATEWAY_URL: url, ERAGON_API_KEY: TOKEN });
     expect(calls).toHaveLength(1);
@@ -170,6 +198,34 @@ describe("recall-hook executable", () => {
     expect(result).toMatchObject({ code: 0, stdout: "", stderr: "" });
     expect(result.elapsed).toBeLessThan(CLIENT_TIMEOUT_MS);
     expect(sentLateBody).toBe(false);
+  }, 7500);
+
+  it("exits silently on its own budget when DNS is stuck in the libuv pool", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "recall-lookup-"));
+    const preload = join(dir, "lookup.cjs");
+    const marker = join(dir, "lookup-started");
+    writeFileSync(preload, `
+      const fetch = globalThis.fetch;
+      globalThis.fetch = function (...args) {
+        require('node:fs').writeFileSync(process.env.LOOKUP_MARKER, 'started');
+        require('node:crypto').pbkdf2('a', 'b', 100000000, 32, 'sha256', () => {});
+        return fetch.apply(this, args);
+      };
+    `);
+    try {
+      const result = await runHook(JSON.stringify(EVENT), {
+        ERAGON_GATEWAY_URL: "http://localhost:1/gw",
+        ERAGON_API_KEY: TOKEN,
+        UV_THREADPOOL_SIZE: "1",
+        LOOKUP_MARKER: marker,
+        NODE_OPTIONS: `--require=${JSON.stringify(preload)}`,
+      });
+      expect(readFileSync(marker, "utf8")).toBe("started");
+      expect(result).toMatchObject({ code: 0, stdout: "", stderr: "" });
+      expect(result.elapsed).toBeLessThan(3500);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 7500);
 
   it("applies the same deadline to stdin that never closes", async () => {

@@ -42,7 +42,10 @@ function parseObject(current, file) {
         parsed = JSON.parse(current.replace(/^\uFEFF/, ""));
     }
     catch (error) {
-        throw new Error(`${file} is not valid JSON (${error instanceof Error ? error.message : String(error)}). Fix or move it, then run this again.`);
+        // V8 sometimes includes source text in its message. Report only numeric coordinates.
+        const coordinates = error instanceof SyntaxError ? / \(line (\d+) column (\d+)\)$/.exec(error.message) : null;
+        const location = coordinates ? ` (line ${coordinates[1]}, column ${coordinates[2]})` : "";
+        throw new Error(`${file} is not valid JSON${location}. Fix or move it, then run this again.`);
     }
     if (!isObject(parsed))
         throw new Error(`${file} is not a JSON object`);
@@ -237,7 +240,7 @@ async function linkTarget(file) {
                 return current;
             throw error;
         }
-        current = resolve(dirname(current), await readlink(current));
+        current = resolve(await realpath(dirname(current)), await readlink(current));
     }
     throw new Error(`${file} is a symlink loop`);
 }
@@ -267,7 +270,7 @@ function hookFile(agent, env) {
     if (agent === "claude-code")
         return join(env.CLAUDE_CONFIG_DIR ?? join(home, ".claude"), "settings.json");
     if (agent === "codex")
-        return join(env.CODEX_HOME ?? join(home, ".codex"), "hooks.json");
+        return join(env.CODEX_HOME || join(home, ".codex"), "hooks.json");
     return undefined;
 }
 function shellArgument(value) {
@@ -329,7 +332,7 @@ function promptHookGroups(config, file) {
         throw new Error(`${file}: hooks.${RECALL_EVENT} must be an array`);
     return groups;
 }
-function separateRecallHooks(groups) {
+function separateRecallHooks(groups, replacement) {
     const userGroups = [];
     const managed = [];
     for (const group of groups) {
@@ -337,13 +340,19 @@ function separateRecallHooks(groups) {
             userGroups.push(group);
             continue;
         }
-        const handlers = group.hooks.filter((handler) => {
-            if (!isObject(handler) || handler.type !== "command" || handler.statusMessage !== RECALL_STATUS)
-                return true;
+        let changed = false;
+        const handlers = [];
+        for (const handler of group.hooks) {
+            if (!isObject(handler) || handler.type !== "command" || handler.statusMessage !== RECALL_STATUS) {
+                handlers.push(handler);
+                continue;
+            }
+            if (replacement !== undefined && managed.length === 0)
+                handlers.push(replacement);
             managed.push(handler);
-            return false;
-        });
-        if (handlers.length === group.hooks.length)
+            changed = true;
+        }
+        if (!changed)
             userGroups.push(group);
         else if (handlers.length > 0)
             userGroups.push({ ...group, hooks: handlers });
@@ -352,13 +361,13 @@ function separateRecallHooks(groups) {
 }
 function withRecallHook(config, groups, handler) {
     const hooks = child(config, "hooks");
-    return json({ ...config, hooks: { ...hooks, [RECALL_EVENT]: [...groups, { hooks: [handler] }] } });
+    return json({ ...config, hooks: { ...hooks, [RECALL_EVENT]: handler === undefined ? groups : [...groups, { hooks: [handler] }] } });
 }
 async function prepareRecallInstall(file, handler) {
     const current = await readOptional(file);
     const config = parseObject(current, file);
-    const { userGroups, managed } = separateRecallHooks(promptHookGroups(config, file));
-    const next = withRecallHook(config, userGroups, handler);
+    const { userGroups, managed } = separateRecallHooks(promptHookGroups(config, file), handler);
+    const next = withRecallHook(config, userGroups, managed.length === 0 ? handler : undefined);
     // Reinstall can update the command while retaining the original backup.
     return async () => {
         if (await readOptional(file) !== current) {
@@ -456,7 +465,7 @@ function plan(agent, gatewayUrl, model, env) {
                 ],
             };
         case "codex": {
-            const codexHome = env.CODEX_HOME ?? join(home, ".codex");
+            const codexHome = env.CODEX_HOME || join(home, ".codex");
             return {
                 files: [{ file: join(codexHome, "config.toml"), next: (current) => codexConfig(current ?? "", gatewayUrl) }],
                 commands: [],
