@@ -360,7 +360,12 @@ async function prepareRecallInstall(file, handler) {
     const { userGroups, managed } = separateRecallHooks(promptHookGroups(config, file));
     const next = withRecallHook(config, userGroups, handler);
     // Reinstall can update the command while retaining the original backup.
-    return () => writeConfig(file, current, next, managed.length === 0);
+    return async () => {
+        if (await readOptional(file) !== current) {
+            throw new Error(`${file} changed during install; rerun install to add the recall hook`);
+        }
+        await writeConfig(file, current, next, managed.length === 0);
+    };
 }
 /**
  * Removes the managed recall hook from each client's hook file. A file that

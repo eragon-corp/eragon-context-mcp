@@ -1,6 +1,8 @@
 import { addAbortSignal } from "node:stream";
 import { requestGateway } from "./client.js";
 
+const MAX_RECALL_TEXT_BYTES = 16 * 1024;
+
 export const RECALL_EVENT = "UserPromptSubmit";
 /** The timeout written into each client's hook entry. The client kills the hook then and reports an error. */
 export const RECALL_TIMEOUT_SECONDS = 3;
@@ -48,7 +50,7 @@ export async function runRecallHook(config: { gatewayUrl: string; token: string 
       signal,
     });
     const text = recalledText(response.status, response.body);
-    if (text === undefined) return;
+    if (text === undefined || Buffer.byteLength(text, "utf8") > MAX_RECALL_TEXT_BYTES) return;
     const output = JSON.stringify({
       hookSpecificOutput: { hookEventName: RECALL_EVENT, additionalContext: text },
     });

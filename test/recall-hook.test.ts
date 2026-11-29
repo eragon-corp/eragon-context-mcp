@@ -131,6 +131,14 @@ describe("recall-hook executable", () => {
     expect(calls).toHaveLength(count);
   });
 
+  it("silently drops recall text above 16 KiB even when its UTF-16 length fits", async () => {
+    const text = "界".repeat(5462);
+    const { url, calls } = await gateway((response) => response.end(JSON.stringify({ ...REPLY, text })));
+    const result = await runHook(JSON.stringify(EVENT), { ERAGON_GATEWAY_URL: url, ERAGON_API_KEY: TOKEN });
+    expect(calls).toHaveLength(1);
+    expect(result).toMatchObject({ code: 0, stdout: "", stderr: "" });
+  });
+
   it("exits successfully and silently when the gateway disconnects", async () => {
     const { url, calls } = await gateway((response) => response.destroy());
     const result = await runHook(JSON.stringify(EVENT), { ERAGON_GATEWAY_URL: url, ERAGON_API_KEY: TOKEN });

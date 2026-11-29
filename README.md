@@ -84,7 +84,7 @@ file, leaves that client untouched, configures the others, and exits 1.
 On each `UserPromptSubmit` event, the hook sends the prompt text as
 `{"query": "…"}` to `POST /gw/v1/memory/recall` with the configured Gateway
 key. The Gateway replies `{"text": "<eragon_memory_context>…</eragon_memory_context>", "count": 2, "status": "ok"}`;
-any 2xx reply with a non-blank `text` is a recall. The hook adds that text to
+a 2xx reply with non-blank `text` of at most 16 KiB (UTF-8) is a recall. The hook adds that text to
 the conversation as additional context. The Gateway can then skip duplicate
 recall, and the client keeps the recalled text in its own history for
 subsequent turns and prompt caching.

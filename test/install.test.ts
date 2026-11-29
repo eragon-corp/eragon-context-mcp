@@ -204,6 +204,22 @@ describe("install", () => {
     expect(JSON.parse(readFileSync(join(home, ".pi", "agent", "mcp.json"), "utf8")).mcpServers.eragon.exposure).toBe("direct");
   });
 
+  it("preserves settings edited by the agent before the deferred hook write", async () => {
+    const env = sandbox(["claude"]);
+    const dir = join(home, ".claude");
+    mkdirSync(dir);
+    const file = join(dir, "settings.json");
+    writeFileSync(file, '{"theme":"dark"}');
+    const edited = '{"theme":"light"}\n';
+    writeFileSync(join(home, "bin", "claude"), `#!/bin/sh
+if [ "$2" = add ]; then printf '%s' '${edited}' > "${file}"; fi
+`);
+    const [report] = await install({ agents: ["claude-code"], gatewayUrl: GW, model: undefined, env });
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(report?.error).toContain("changed during install");
+    expect(() => readFileSync(`${file}.eragon-backup`)).toThrow(/ENOENT/);
+  });
+
   it("merges one hook per client and restores byte-identical files on uninstall", () => {
     const env = {
       ...sandbox(["claude", "codex"]),
