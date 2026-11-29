@@ -362,10 +362,10 @@ function promptHookGroups(config: JsonObject, file: string): unknown[] {
   return groups;
 }
 
-function separateRecallHooks(groups: unknown[], replacement?: JsonObject): { userGroups: unknown[]; managed: JsonObject[] } {
+function separateRecallHooks(groups: unknown[], replacement?: JsonObject, preserveIndexes = false): { userGroups: unknown[]; managed: JsonObject[] } {
   const userGroups: unknown[] = [];
   const managed: JsonObject[] = [];
-  for (const group of groups) {
+  for (const [index, group] of groups.entries()) {
     if (!isObject(group) || !Array.isArray(group.hooks)) {
       userGroups.push(group);
       continue;
@@ -383,20 +383,28 @@ function separateRecallHooks(groups: unknown[], replacement?: JsonObject): { use
     }
     if (!changed) userGroups.push(group);
     else if (handlers.length > 0) userGroups.push({ ...group, hooks: handlers });
+    else if (preserveIndexes && index < groups.length - 1) userGroups.push({ hooks: [] });
   }
   return { userGroups, managed };
 }
 
-function withRecallHook(config: JsonObject, groups: unknown[], handler?: JsonObject): string {
+function withRecallHook(config: JsonObject, groups: unknown[], handler?: JsonObject, reuseSlot = false): string {
+  const next = [...groups];
+  if (handler !== undefined) {
+    // Codex enumerates groups before handlers, so an empty group reserves its index.
+    const slot = reuseSlot ? next.findIndex((group) => isObject(group) &&
+      Object.keys(group).length === 1 && Array.isArray(group.hooks) && group.hooks.length === 0) : -1;
+    next[slot < 0 ? next.length : slot] = { hooks: [handler] };
+  }
   const hooks = child(config, "hooks");
-  return json({ ...config, hooks: { ...hooks, [RECALL_EVENT]: handler === undefined ? groups : [...groups, { hooks: [handler] }] } });
+  return json({ ...config, hooks: { ...hooks, [RECALL_EVENT]: next } });
 }
 
-async function prepareRecallInstall(file: string, handler: JsonObject): Promise<() => Promise<void>> {
+async function prepareRecallInstall(file: string, handler: JsonObject, codex: boolean): Promise<() => Promise<void>> {
   const current = await readOptional(file);
   const config = parseObject(current, file);
   const { userGroups, managed } = separateRecallHooks(promptHookGroups(config, file), handler);
-  const next = withRecallHook(config, userGroups, managed.length === 0 ? handler : undefined);
+  const next = withRecallHook(config, userGroups, managed.length === 0 ? handler : undefined, codex);
   // Reinstall can update the command while retaining the original backup.
   return async () => {
     if (await readOptional(file) !== current) {
@@ -422,7 +430,7 @@ export async function uninstallRecallHooks(
     const file = hookFile(agent, env);
     if (file === undefined) continue;
     try {
-      if (await uninstallRecallHook(file, dryRun)) files.push(file);
+      if (await uninstallRecallHook(file, dryRun, agent === "codex")) files.push(file);
     } catch (error) {
       errors.push(error instanceof Error ? error.message : String(error));
     }
@@ -431,10 +439,10 @@ export async function uninstallRecallHooks(
 }
 
 /** Whether `file` had a managed recall hook to remove. */
-async function uninstallRecallHook(file: string, dryRun: boolean): Promise<boolean> {
+async function uninstallRecallHook(file: string, dryRun: boolean, codex: boolean): Promise<boolean> {
   const current = await readOptional(file);
   const config = parseObject(current, file);
-  const { userGroups, managed } = separateRecallHooks(promptHookGroups(config, file));
+  const { userGroups, managed } = separateRecallHooks(promptHookGroups(config, file), undefined, codex);
   if (current === undefined || managed.length === 0) return false;
   if (dryRun) return true;
 
@@ -445,7 +453,7 @@ async function uninstallRecallHook(file: string, dryRun: boolean): Promise<boole
     let unchanged = false;
     try {
       const original = parseObject(backup, backupFile);
-      unchanged = current === withRecallHook(original, promptHookGroups(original, backupFile), handler);
+      unchanged = current === withRecallHook(original, promptHookGroups(original, backupFile), handler, codex);
     } catch {
       // An invalid backup cannot restore the file. Remove the managed hook below.
     }
@@ -560,7 +568,7 @@ export async function install(options: {
     // written, so a malformed one leaves this agent untouched.
     try {
       const writeHook = recallFile === undefined ? undefined
-        : await prepareRecallInstall(recallFile, recallHandler(agent, options.gatewayUrl, handlerOptions));
+        : await prepareRecallInstall(recallFile, recallHandler(agent, options.gatewayUrl, handlerOptions), agent === "codex");
       const writes = await Promise.all(steps.files.map(async ({ file, next }) => {
         const current = await readOptional(file);
         return { file, current, next: next(current) };

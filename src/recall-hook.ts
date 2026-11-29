@@ -67,11 +67,11 @@ export async function superviseRecallHook(args: string[]): Promise<void> {
   const left = recallTimeLeft();
   if (left <= 0) return;
   const child = spawn(process.execPath, [fileURLToPath(new URL("./recall-worker.js", import.meta.url)), ...args], {
-    stdio: ["inherit", "pipe", "ignore"],
+    stdio: ["inherit", "pipe", "ignore", "ipc"],
     windowsHide: true,
   });
   let output = "";
-  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
+  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
   const timeout = setTimeout(() => child.kill("SIGKILL"), recallTimeLeft());
   const code = await new Promise<number | null>((resolve) => {
     child.once("error", () => resolve(null));

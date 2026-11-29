@@ -273,6 +273,33 @@ if [ "$2" = add ]; then printf '%s' '${edited}' > "${file}"; fi
     expect(readFileSync(join(env.CODEX_HOME, "config.toml"), "utf8")).toContain("[mcp_servers.eragon]");
   });
 
+  it("preserves Codex group indexes after uninstall and reuses the slot on reinstall", async () => {
+    const env = sandbox(["codex"]);
+    const options = { agents: ["codex"] as const, gatewayUrl: GW, model: undefined, env, dryRun: false };
+    await install(options);
+    const file = join(home, ".codex", "hooks.json");
+    const read = () => JSON.parse(readFileSync(file, "utf8")).hooks.UserPromptSubmit;
+    const [managed] = read();
+    const mine = { hooks: [{ type: "command", command: "mine" }] };
+    writeFileSync(file, JSON.stringify({ hooks: { UserPromptSubmit: [managed, mine] } }));
+    expect(spawnSync(process.execPath, [BIN, "uninstall", "--agent", "codex"], { env }).status).toBe(0);
+    expect(read()).toEqual([{ hooks: [] }, mine]);
+    await install(options);
+    expect(read()).toEqual([managed, mine]);
+  });
+
+  it("restores Codex hook files byte for byte when there are no other groups", async () => {
+    const env = sandbox(["codex"]);
+    const dir = join(home, ".codex");
+    mkdirSync(dir);
+    const file = join(dir, "hooks.json");
+    const original = '{ "hooks": { "UserPromptSubmit": [] } }\n';
+    writeFileSync(file, original);
+    await install({ agents: ["codex"], gatewayUrl: GW, model: undefined, env, dryRun: false });
+    expect(spawnSync(process.execPath, [BIN, "uninstall", "--agent", "codex"], { env }).status).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+  });
+
   it("preserves user handlers edited after install and removes a file created only for recall", () => {
     const env = sandbox(["claude", "codex"]);
     const run = (...args: string[]) => execFileSync(process.execPath, [BIN, ...args], { env });

@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -227,6 +227,47 @@ describe("recall-hook executable", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 7500);
+
+  it("kills the blocked worker within one second of losing only its parent", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "recall-orphan-"));
+    const preload = join(dir, "lookup.cjs");
+    const marker = join(dir, "worker-pid");
+    writeFileSync(preload, `
+      const fetch = globalThis.fetch;
+      globalThis.fetch = function (...args) {
+        require('node:crypto').pbkdf2('a', 'b', 100000000, 32, 'sha256', () => {});
+        require('node:fs').writeFileSync(process.env.LOOKUP_MARKER, String(process.pid));
+        return fetch.apply(this, args);
+      };
+    `);
+    const parent = spawn(process.execPath, [BIN, "recall-hook", "--url", "http://localhost:1/gw"], {
+      env: { ...process.env, ANTHROPIC_BASE_URL: "", ERAGON_API_KEY: TOKEN,
+        UV_THREADPOOL_SIZE: "1", LOOKUP_MARKER: marker, NODE_OPTIONS: `--require=${JSON.stringify(preload)}` },
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    const exited = once(parent, "exit");
+    parent.stdin.end(JSON.stringify(EVENT));
+    let pid = 0;
+    try {
+      await expect.poll(() => {
+        try { pid = Number(readFileSync(marker, "utf8")); } catch { /* Not ready. */ }
+        return pid;
+      }, { timeout: 1500 }).toBeGreaterThan(0);
+      expect(pid).not.toBe(parent.pid);
+      expect(parent.kill("SIGKILL")).toBe(true);
+      await expect.poll(() => {
+        try { process.kill(pid, 0); return false; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return true; throw error; }
+      }, { timeout: 1000, interval: 20 }).toBe(true);
+    } finally {
+      if (parent.exitCode === null && parent.signalCode === null) parent.kill("SIGKILL");
+      await exited;
+      if (pid > 0 && pid !== parent.pid) {
+        try { process.kill(pid, "SIGKILL"); } catch { /* Already gone. */ }
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it("applies the same deadline to stdin that never closes", async () => {
     const { url, calls } = await gateway((response) => response.end());
