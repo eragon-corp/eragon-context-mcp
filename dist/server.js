@@ -28,6 +28,7 @@ export const MEMORY_INSTRUCTIONS = [
 export const CONNECTION_INSTRUCTIONS = [
     "If connector_apps is among your tools: when the work needs something from an app the user connected in Eragon (Linear, Slack, Gmail, Drive, GitHub, and others), read it through connector_apps, connector_discover and connector_run rather than asking the user to paste it.",
     "These are reads only. To create, change, send or delete anything in an app, ask the user to do it.",
+    "When the user asks about an app that connector_apps does not list, or connector_run says an app is not connected or needs a new sign-in, call connector_request_auth for it and give the user the link it returns. Never offer to connect an app an administrator has disabled.",
 ].join("\n");
 export function createMemoryMcpServer(config, options = {}) {
     const sessionId = randomUUID();

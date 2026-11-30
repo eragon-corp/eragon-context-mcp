@@ -22,6 +22,9 @@ describe("memory MCP server", () => {
     expect(instructions).toContain("memory_save");
     expect(instructions).toContain("without being asked");
     expect(instructions).toContain("memory_id");
+    // ERA-5056: an app not connected gets the connect link, never one an administrator disabled.
+    expect(instructions).toContain("call connector_request_auth for it");
+    expect(instructions).toContain("Never offer to connect an app an administrator has disabled.");
     expect(instructions).toContain("Nothing is shared until the user approves it in their Eragon Inbox");
     await client.close();
   });

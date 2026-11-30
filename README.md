@@ -90,6 +90,12 @@ Claude Code reads `ANTHROPIC_AUTH_TOKEN`, the others `ERAGON_API_KEY`, from
 the environment they start in. A file it changes is kept beside itself as
 `<file>.eragon-backup`.
 
+A Client Link, made in Eragon for one coding agent, is the bridge's own key:
+set it as `ERAGON_CLIENT_LINK` and the bridge uses it for Memory and your
+Eragon connections whatever model login the agent runs with (Claude.ai, an
+API key, or Eragon Flux). Eragon refuses it for model calls. On Flux,
+`eragon-flux link` saves it for you.
+
 The sections below are the same setup by hand.
 
 ## Claude Code
