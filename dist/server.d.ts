@@ -8,6 +8,15 @@ export declare function fallbackIdempotencyKey(sessionId: string, requestId: str
  * gateway's system prompt.
  */
 export declare const MEMORY_INSTRUCTIONS: string;
-export declare function createMemoryMcpServer(config: MemoryToolConfig): Server;
+/**
+ * About the user's Eragon connections. Sent at initialize, before the probe
+ * has answered, so it is conditional on the tools being listed.
+ */
+export declare const CONNECTION_INSTRUCTIONS: string;
+export type BridgeOptions = {
+    /** Whether the gateway serves this key the user's Eragon connections; the capabilities probe by default. */
+    connections?: () => Promise<boolean>;
+};
+export declare function createMemoryMcpServer(config: MemoryToolConfig, options?: BridgeOptions): Server;
 export declare function runMemoryMcp(config: MemoryToolConfig): Promise<void>;
 //# sourceMappingURL=server.d.ts.map

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { callConnectorTool, connectionsAvailable, CONNECTOR_TOOL_NAMES, CONNECTOR_TOOLS } from "./connector-tools.js";
 import { callMemoryTool, MEMORY_TOOLS } from "./memory-tools.js";
 import { VERSION } from "./version.js";
 export function fallbackIdempotencyKey(sessionId, requestId) {
@@ -20,11 +21,33 @@ export const MEMORY_INSTRUCTIONS = [
     "A save may combine what the user said with what Memory already holds; never add details from neither, and never save secrets or the current task's temporary state. If memory_save says this key cannot write Eragon Memory, stop calling it.",
     "Call memory_share only when the user asks to share memories with named colleagues, their team, or the whole workspace. Nothing is shared until the user approves it in their Eragon Inbox, so tell them it is waiting there.",
 ].join("\n");
-export function createMemoryMcpServer(config) {
+/**
+ * About the user's Eragon connections. Sent at initialize, before the probe
+ * has answered, so it is conditional on the tools being listed.
+ */
+export const CONNECTION_INSTRUCTIONS = [
+    "If connector_apps is among your tools: when the work needs something from an app the user connected in Eragon (Linear, Slack, Gmail, Drive, GitHub, and others), read it through connector_apps, connector_discover and connector_run rather than asking the user to paste it.",
+    "These are reads only. To create, change, send or delete anything in an app, ask the user to do it.",
+].join("\n");
+export function createMemoryMcpServer(config, options = {}) {
     const sessionId = randomUUID();
-    const server = new Server({ name: "eragon-context", version: VERSION }, { capabilities: { tools: {} }, instructions: MEMORY_INSTRUCTIONS });
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: MEMORY_TOOLS }));
-    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => callMemoryTool(request.params.name, request.params.arguments ?? {}, config, fallbackIdempotencyKey(sessionId, extra.requestId)));
+    const probe = options.connections ?? (() => connectionsAvailable(config));
+    // Asked once a yes is in; a no is asked again at the next list, so a grant
+    // or a server that arrives later is picked up without a restart.
+    let served;
+    const connections = async () => {
+        const answer = await (served ??= probe());
+        if (!answer)
+            served = undefined;
+        return answer;
+    };
+    const server = new Server({ name: "eragon-context", version: VERSION }, { capabilities: { tools: {} }, instructions: `${MEMORY_INSTRUCTIONS}\n${CONNECTION_INSTRUCTIONS}` });
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+        tools: (await connections()) ? [...MEMORY_TOOLS, ...CONNECTOR_TOOLS] : MEMORY_TOOLS,
+    }));
+    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => CONNECTOR_TOOL_NAMES.has(request.params.name)
+        ? callConnectorTool(request.params.name, request.params.arguments ?? {}, config)
+        : callMemoryTool(request.params.name, request.params.arguments ?? {}, config, fallbackIdempotencyKey(sessionId, extra.requestId)));
     return server;
 }
 export async function runMemoryMcp(config) {
