@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { createMemoryMcpServer } from "../src/server.js";
 
 async function connected() {
-  const server = createMemoryMcpServer({ gatewayUrl: "https://s.eragon.ai/gw", token: "test-secret" });
+  // No gateway to probe: the bridge as it is without the user's Eragon connections.
+  const server = createMemoryMcpServer({ gatewayUrl: "https://s.eragon.ai/gw", token: "test-secret" }, { connections: async () => false });
   const client = new Client({ name: "test", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -21,6 +22,9 @@ describe("memory MCP server", () => {
     expect(instructions).toContain("memory_save");
     expect(instructions).toContain("without being asked");
     expect(instructions).toContain("memory_id");
+    // ERA-5056: an app not connected gets the connect link, never one an administrator disabled.
+    expect(instructions).toContain("call connector_request_auth for it");
+    expect(instructions).toContain("Never offer to connect an app an administrator has disabled.");
     expect(instructions).toContain("Nothing is shared until the user approves it in their Eragon Inbox");
     await client.close();
   });

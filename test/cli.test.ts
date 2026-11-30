@@ -73,6 +73,31 @@ describe("resolveConfig", () => {
     ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "one-key" });
   });
 
+  it("uses a Client Link as its own key, whatever model key the agent runs with (ERA-5056)", () => {
+    expect(
+      resolveConfig([], {
+        ANTHROPIC_BASE_URL: "https://s.eragon.ai/gw",
+        ANTHROPIC_AUTH_TOKEN: "flux-model-key",
+        ERAGON_API_KEY: "some-other-key",
+        ERAGON_CLIENT_LINK: "  client-link  ",
+      }),
+    ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "client-link" });
+    // Without Flux: a Claude.ai login sets no model key at all.
+    expect(
+      resolveConfig(["--url", "https://s.eragon.ai/gw"], { ERAGON_CLIENT_LINK: "client-link" }),
+    ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "client-link" });
+  });
+
+  it("an empty ERAGON_CLIENT_LINK is not a link: the keys are compared as before", () => {
+    const resolved = resolveConfig([], {
+      ANTHROPIC_BASE_URL: "https://s.eragon.ai/gw",
+      ANTHROPIC_AUTH_TOKEN: "new-model-key",
+      ERAGON_API_KEY: "old-memory-key",
+      ERAGON_CLIENT_LINK: " ",
+    });
+    expect(resolved.ok).toBe(false);
+  });
+
   it("does not compare keys when model calls do not go through a base URL", () => {
     expect(
       resolveConfig(["--url", "https://s.eragon.ai/gw"], {

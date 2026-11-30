@@ -1,9 +1,9 @@
 # Eragon Context MCP
 
-Connect coding agents to the key owner's Eragon Memory through a narrow local
-MCP bridge.
+Connect coding agents to the key owner's Eragon Memory, and to the apps they
+connected in Eragon, through a narrow local MCP bridge.
 
-The bridge exposes exactly three tools:
+The bridge always exposes three Memory tools:
 
 - `memory_search` searches permission-filtered General Memory.
 - `memory_save` writes durable facts, preferences, procedures, or contacts to
@@ -13,6 +13,20 @@ The bridge exposes exactly three tools:
   key owner's team, or the whole workspace. It shares nothing itself: the
   request waits in the key owner's Eragon Inbox, and the memories are shared
   only when they approve it there.
+
+When the Gateway serves the key the owner's Eragon connections (its
+capabilities say `connections: true`), the bridge also exposes:
+
+- `connector_apps` lists the apps the key owner connected in Eragon.
+- `connector_discover` searches an app's tools, or reads one tool's inputs.
+- `connector_run` runs a **read** as the key owner, as Eragon's own agents do.
+  Anything that creates, changes, sends or deletes is refused by the Gateway
+  and never sent.
+- `connector_request_auth` names the Eragon page where the owner connects an
+  app; never an OAuth link.
+
+Otherwise, for example against an older Gateway or a key without the grant,
+it lists the Memory tools alone.
 
 The agent needs no memory instructions in CLAUDE.md or AGENTS.md. The bridge
 tells it when to search and save as it connects, and the Gateway adds the same
@@ -75,6 +89,12 @@ Name agents with `--agent` (repeatable) to skip detection, and add
 Claude Code reads `ANTHROPIC_AUTH_TOKEN`, the others `ERAGON_API_KEY`, from
 the environment they start in. A file it changes is kept beside itself as
 `<file>.eragon-backup`.
+
+A Client Link, made in Eragon for one coding agent, is the bridge's own key:
+set it as `ERAGON_CLIENT_LINK` and the bridge uses it for Memory and your
+Eragon connections whatever model login the agent runs with (Claude.ai, an
+API key, or Eragon Flux). Eragon refuses it for model calls. On Flux,
+`eragon-flux link` saves it for you.
 
 The sections below are the same setup by hand.
 

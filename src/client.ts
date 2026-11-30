@@ -9,28 +9,34 @@ export type GatewayRequest = {
   gatewayUrl: string;
   token: string;
   path: string;
-  body: unknown;
+  /** Absent: POST. A GET sends no body. */
+  method?: "GET" | "POST";
+  body?: unknown;
   fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
 };
 
 export async function requestGateway({
   gatewayUrl,
   token,
   path,
+  method = "POST",
   body,
   fetchImpl = fetch,
+  signal,
 }: GatewayRequest): Promise<GatewayResponse> {
   const base = gatewayUrl.replace(/\/+$/, "");
   const response = await fetchImpl(`${base}${path}`, {
-    method: "POST",
+    method,
     headers: {
       accept: "application/json",
       authorization: `Bearer ${token}`,
-      "content-type": "application/json",
+      ...(method === "POST" ? { "content-type": "application/json" } : {}),
       "user-agent": `eragon-context-mcp/${VERSION}`,
     },
-    body: JSON.stringify(body),
+    ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
     redirect: "manual",
+    ...(signal === undefined ? {} : { signal }),
   });
   const text = await response.text();
   if (text === "") return { status: response.status, body: null };
