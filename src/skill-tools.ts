@@ -69,7 +69,7 @@ export const SKILL_TOOLS: Tool[] = [
   },
   {
     name: "skill_propose",
-    description: "Propose a new reusable procedure. Tell the user to review and publish it on Skills → Installed at the returned reviewUrl.",
+    description: "Propose a new reusable procedure. When the returned status is published, the skill is already live in the user's skills: tell them so and where to see it (reviewUrl). When it is proposed, tell the user to review and publish it on Skills → Installed at the returned reviewUrl.",
     inputSchema: {
       type: "object",
       properties: {
@@ -306,6 +306,12 @@ function gatewayError(
     case "skill_name_taken":
       message = "A skill already uses that name. Your earlier proposal may still be waiting for review on Skills → Installed. Check there before proposing under another name.";
       break;
+    case "skill_similar_exists":
+      // The user already reads a skill like this one: Eragon names it so the agent can improve that one.
+      message = nonEmpty(body.similarSkillName) && nonEmpty(body.similarSkillId)
+        ? `The user already has a similar skill: ${oneLine(body.similarSkillName)} (ID ${oneLine(body.similarSkillId)}). Nothing was saved. Call skill_get for it and send your improvement with skill_revise instead of proposing a new skill.`
+        : "The user already has a similar skill. Nothing was saved. Use skill_list to find it and send your improvement with skill_revise instead of proposing a new skill.";
+      return errorResult(message);
     case "skill_name_proposed":
       message = "A proposal for that skill name is already waiting for review on Skills → Installed.";
       break;
@@ -343,6 +349,11 @@ function gatewayError(
   }
   const detail = nonEmpty(body.message) ? body.message : isRecord(body.error) ? body.error.message : undefined;
   return errorResult(nonEmpty(detail) ? `${message} ${detail}` : message);
+}
+
+/** A server-supplied name or ID on one line of a tool result, cut to a readable length. */
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
 function validSkillId(value: unknown): value is string {
@@ -457,7 +468,8 @@ async function callSkillTool(
     const receipt = response.body;
     const kind = isNew ? "skill" : "revision";
     if (
-      !isRecord(receipt) || receipt.status !== "proposed" || receipt.kind !== kind ||
+      // A new skill may come back `published`: live at once, for a task the user keeps asking for.
+      !isRecord(receipt) || !(receipt.status === "proposed" || (isNew && receipt.status === "published")) || receipt.kind !== kind ||
       !nonEmpty(receipt.skillId) || receipt.proposalId !== receipt.skillId || !nonEmpty(receipt.reviewUrl) ||
       (kind === "revision" && (receipt.skillId !== proposal.baseSkillId || receipt.baseVersion !== proposal.baseVersion))
     ) {
