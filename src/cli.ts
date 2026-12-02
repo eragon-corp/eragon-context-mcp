@@ -13,18 +13,23 @@ given. It never writes the Gateway key: each agent reads it from its environment
 
 Environment:
   ERAGON_GATEWAY_URL or ANTHROPIC_BASE_URL
-  ERAGON_API_KEY     or ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN
+  ERAGON_CLIENT_LINK  a Client Link made in Eragon: the bridge's own key, used
+                      whatever model key the agent runs with
+  ERAGON_API_KEY     or ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, without one
 
-The server exposes memory_search, memory_save and memory_share over stdio.
-With Skills read access, it also exposes skill_list and skill_get.
-Proposing changes with skill_propose and skill_revise also requires Memory
-write-back.`;
+The server exposes three stdio MCP tools: memory_search, memory_save and
+memory_share. When the gateway serves this key the user's Eragon connections,
+it also exposes connector_apps, connector_discover, connector_run (reads only)
+and connector_request_auth. With Skills read access, it also exposes
+skill_list and skill_get; proposing changes with skill_propose and
+skill_revise also requires Memory write-back.`;
 
 type ConfigEnvironment = Partial<
   Record<
     | "ERAGON_GATEWAY_URL"
     | "ANTHROPIC_BASE_URL"
     | "ERAGON_API_KEY"
+    | "ERAGON_CLIENT_LINK"
     | "ANTHROPIC_API_KEY"
     | "ANTHROPIC_AUTH_TOKEN",
     string
@@ -50,6 +55,11 @@ export function resolveConfig(
 ): ResolvedConfig {
   const gatewayUrl =
     explicitUrl(argv) ?? environment.ERAGON_GATEWAY_URL ?? environment.ANTHROPIC_BASE_URL;
+  // A Client Link is the bridge's own key (ERA-5056): Context only, refused on
+  // every model route, so it is never the model key and is not compared with
+  // one. It reaches Memory and the user's Eragon connections whatever the
+  // agent's model login is (Claude.ai, an API key, or Eragon Flux).
+  const link = environment.ERAGON_CLIENT_LINK?.trim();
   // Claude Code sends ANTHROPIC_API_KEY when both are set.
   const modelKey = environment.ANTHROPIC_API_KEY ?? environment.ANTHROPIC_AUTH_TOKEN;
   // A Memory key that differs from the key model calls go out under files the
@@ -57,6 +67,7 @@ export function resolveConfig(
   // a stale ERAGON_API_KEY left in a shell profile after the model key was
   // replaced did exactly that. Only a gateway base URL makes the two comparable.
   if (
+    (link === undefined || link === "") &&
     environment.ANTHROPIC_BASE_URL !== undefined &&
     environment.ERAGON_API_KEY !== undefined &&
     modelKey !== undefined &&
@@ -68,7 +79,7 @@ export function resolveConfig(
         "ERAGON_API_KEY is not the key your model calls use, so Memory would be saved under a different key. Unset ERAGON_API_KEY, or set it to the same Gateway key.",
     };
   }
-  const token = environment.ERAGON_API_KEY ?? modelKey;
+  const token = link !== undefined && link !== "" ? link : environment.ERAGON_API_KEY ?? modelKey;
   if (gatewayUrl === undefined || gatewayUrl.trim() === "") {
     return {
       ok: false,

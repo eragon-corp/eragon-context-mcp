@@ -233,8 +233,12 @@ function testClient() {
   return client;
 }
 
-async function connect(config: { gatewayUrl: string; token: string; fetchImpl?: typeof fetch }) {
-  const server = createMemoryMcpServer(config);
+async function connect(
+  config: { gatewayUrl: string; token: string; fetchImpl?: typeof fetch },
+  // Without the user's Eragon connections unless a test says so: each test here reads only the Skills requests it caused.
+  connections = false,
+) {
+  const server = createMemoryMcpServer(config, { connections: async () => connections });
   const client = testClient();
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -284,6 +288,20 @@ describe("Flux Skills MCP contract", () => {
     expect(await client.callTool({ name: "skill_list" })).toEqual(skillsUnavailable);
     expect(await client.callTool({ name: "skill_propose", arguments: proposal })).toEqual(skillsUnavailable);
     expect(gw.requests).toEqual([{ method: "GET", url: "/gw/v1/skills", body: undefined }]);
+  });
+
+  it("lists Memory, connection and Skills tools together, and sends each call to its own handler", async () => {
+    const gw = await gateway();
+    const client = await connect(gw, true);
+    expect(await toolNames(client)).toEqual([
+      ...memoryTools, "connector_apps", "connector_discover", "connector_run", "connector_request_auth", ...skillTools,
+    ]);
+    expect(await client.callTool({ name: "skill_list" })).toMatchObject({ content: [{ type: "text", text: expect.stringContaining(skill.name) }] });
+    await client.callTool({ name: "connector_apps" });
+    expect(gw.requests.map(({ method, url }) => `${method} ${url}`)).toContain("GET /gw/v1/connectors/apps");
+    expect(await client.callTool({ name: "memory_search", arguments: { query: "release" } })).toMatchObject({
+      content: [{ type: "text", text: expect.stringContaining("mem_1") }],
+    });
   });
 
   it("keeps the normal Memory listing and context refusal for a personal key without the Skills read grant", async () => {

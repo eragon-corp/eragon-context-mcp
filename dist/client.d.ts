@@ -7,12 +7,15 @@ export type GatewayRequest = {
     gatewayUrl: string;
     token: string;
     path: string;
+    /** Absent: POST. A GET sends no body. */
     method?: "GET" | "POST";
     body?: unknown;
     fetchImpl?: typeof fetch;
+    /** The caller's own abort. With `timeoutMs` too, whichever comes first ends the request. */
+    signal?: AbortSignal;
     timeoutMs?: number;
     responseType?: "text";
     retryOnNetworkError?: boolean;
 };
-export declare function requestGateway({ gatewayUrl, token, path, method, body, fetchImpl, timeoutMs, responseType, retryOnNetworkError, }: GatewayRequest): Promise<GatewayResponse>;
+export declare function requestGateway({ gatewayUrl, token, path, method, body, fetchImpl, signal, timeoutMs, responseType, retryOnNetworkError, }: GatewayRequest): Promise<GatewayResponse>;
 //# sourceMappingURL=client.d.ts.map

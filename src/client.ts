@@ -16,9 +16,12 @@ export type GatewayRequest = {
   gatewayUrl: string;
   token: string;
   path: string;
+  /** Absent: POST. A GET sends no body. */
   method?: "GET" | "POST";
   body?: unknown;
   fetchImpl?: typeof fetch;
+  /** The caller's own abort. With `timeoutMs` too, whichever comes first ends the request. */
+  signal?: AbortSignal;
   timeoutMs?: number;
   responseType?: "text";
   retryOnNetworkError?: boolean;
@@ -31,6 +34,7 @@ export async function requestGateway({
   method = "POST",
   body,
   fetchImpl = fetch,
+  signal,
   timeoutMs,
   responseType,
   retryOnNetworkError = false,
@@ -38,6 +42,8 @@ export async function requestGateway({
   if (timeoutMs !== undefined && timeoutMs <= 0) throw new Error("Eragon request timed out.");
   const base = gatewayUrl.replace(/\/+$/, "");
   const url = `${base}${path}`;
+  const timeout = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
+  const abort = signal !== undefined && timeout !== undefined ? AbortSignal.any([signal, timeout]) : signal ?? timeout;
   const init: RequestInit = {
     method,
     headers: {
@@ -48,7 +54,7 @@ export async function requestGateway({
     },
     ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
     redirect: "manual",
-    ...(timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(timeoutMs) }),
+    ...(abort === undefined ? {} : { signal: abort }),
   };
   let response: Response;
   try {

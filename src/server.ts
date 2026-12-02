@@ -4,6 +4,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
+import { callConnectorTool, connectionsAvailable, CONNECTOR_TOOL_NAMES, CONNECTOR_TOOLS } from "./connector-tools.js";
 import { callMemoryTool, MEMORY_TOOLS, type MemoryToolConfig } from "./memory-tools.js";
 import { createSkillSession, SKILL_TOOL_NAMES } from "./skill-tools.js";
 import { VERSION } from "./version.js";
@@ -29,21 +30,51 @@ export const MEMORY_INSTRUCTIONS = [
   "Call memory_share only when the user asks to share memories with named colleagues, their team, or the whole workspace. Nothing is shared until the user approves it in their Eragon Inbox, so tell them it is waiting there.",
 ].join("\n");
 
-export function createMemoryMcpServer(config: MemoryToolConfig): Server {
+/**
+ * About the user's Eragon connections. Sent at initialize, before the probe
+ * has answered, so it is conditional on the tools being listed.
+ */
+export const CONNECTION_INSTRUCTIONS = [
+  "If connector_apps is among your tools: when the work needs something from an app the user connected in Eragon (Linear, Slack, Gmail, Drive, GitHub, and others), read it through connector_apps, connector_discover and connector_run rather than asking the user to paste it.",
+  "These are reads only. To create, change, send or delete anything in an app, ask the user to do it.",
+  "When the user asks about an app that connector_apps does not list, or connector_run says an app is not connected or needs a new sign-in, call connector_request_auth for it and give the user the link it returns. Never offer to connect an app an administrator has disabled.",
+].join("\n");
+
+export type BridgeOptions = {
+  /** Whether the gateway serves this key the user's Eragon connections; the capabilities probe by default. */
+  connections?: () => Promise<boolean>;
+};
+
+export function createMemoryMcpServer(config: MemoryToolConfig, options: BridgeOptions = {}): Server {
   const sessionId = randomUUID();
+  const probe = options.connections ?? (() => connectionsAvailable(config));
+  // Asked once a yes is in; a no is asked again at the next list, so a grant
+  // or a server that arrives later is picked up without a restart.
+  let served: Promise<boolean> | undefined;
+  const connections = async () => {
+    const answer = await (served ??= probe());
+    if (!answer) served = undefined;
+    return answer;
+  };
   const server = new Server(
     { name: "eragon-context", version: VERSION },
-    { capabilities: { tools: { listChanged: true } }, instructions: MEMORY_INSTRUCTIONS },
+    // listChanged: the skill session says when the server starts or stops
+    // serving skills; the connector probe is asked again at each list.
+    { capabilities: { tools: { listChanged: true } }, instructions: `${MEMORY_INSTRUCTIONS}\n${CONNECTION_INSTRUCTIONS}` },
   );
   const skills = createSkillSession(() => { server.sendToolListChanged().catch(() => undefined); });
   server.onclose = () => skills.close();
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    return { tools: [...MEMORY_TOOLS, ...await skills.list(config)] };
+    const [connectorsServed, skillTools] = await Promise.all([connections(), skills.list(config)]);
+    return { tools: [...MEMORY_TOOLS, ...(connectorsServed ? CONNECTOR_TOOLS : []), ...skillTools] };
   });
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args = {} } = request.params;
     if (SKILL_TOOL_NAMES.has(name)) {
       return skills.call(name, args, config);
+    }
+    if (CONNECTOR_TOOL_NAMES.has(name)) {
+      return callConnectorTool(name, args, config);
     }
     return callMemoryTool(name, args, config, fallbackIdempotencyKey(sessionId, extra.requestId));
   });
