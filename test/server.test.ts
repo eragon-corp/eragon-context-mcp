@@ -5,8 +5,12 @@ import { describe, expect, it } from "vitest";
 import { createMemoryMcpServer } from "../src/server.js";
 
 async function connected() {
-  // No gateway to probe: the bridge as it is without the user's Eragon connections.
-  const server = createMemoryMcpServer({ gatewayUrl: "https://s.eragon.ai/gw", token: "test-secret" }, { connections: async () => false });
+  // A gateway that serves neither skills nor connections: the bridge as it is with Memory alone.
+  const server = createMemoryMcpServer({
+    gatewayUrl: "https://s.eragon.ai/gw",
+    token: "test-secret",
+    fetchImpl: async () => new Response(null, { status: 404 }),
+  }, { connections: async () => false });
   const client = new Client({ name: "test", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

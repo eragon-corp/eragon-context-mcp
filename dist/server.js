@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { callConnectorTool, connectionsAvailable, CONNECTOR_TOOL_NAMES, CONNECTOR_TOOLS } from "./connector-tools.js";
 import { callMemoryTool, MEMORY_TOOLS } from "./memory-tools.js";
+import { createSkillSession, SKILL_TOOL_NAMES } from "./skill-tools.js";
 import { VERSION } from "./version.js";
 export function fallbackIdempotencyKey(sessionId, requestId) {
     return `mcp:${sessionId}:${String(requestId)}`;
@@ -42,13 +43,26 @@ export function createMemoryMcpServer(config, options = {}) {
             served = undefined;
         return answer;
     };
-    const server = new Server({ name: "eragon-context", version: VERSION }, { capabilities: { tools: {} }, instructions: `${MEMORY_INSTRUCTIONS}\n${CONNECTION_INSTRUCTIONS}` });
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-        tools: (await connections()) ? [...MEMORY_TOOLS, ...CONNECTOR_TOOLS] : MEMORY_TOOLS,
-    }));
-    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => CONNECTOR_TOOL_NAMES.has(request.params.name)
-        ? callConnectorTool(request.params.name, request.params.arguments ?? {}, config)
-        : callMemoryTool(request.params.name, request.params.arguments ?? {}, config, fallbackIdempotencyKey(sessionId, extra.requestId)));
+    const server = new Server({ name: "eragon-context", version: VERSION }, 
+    // listChanged: the skill session says when the server starts or stops
+    // serving skills; the connector probe is asked again at each list.
+    { capabilities: { tools: { listChanged: true } }, instructions: `${MEMORY_INSTRUCTIONS}\n${CONNECTION_INSTRUCTIONS}` });
+    const skills = createSkillSession(() => { server.sendToolListChanged().catch(() => undefined); });
+    server.onclose = () => skills.close();
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+        const [connectorsServed, skillTools] = await Promise.all([connections(), skills.list(config)]);
+        return { tools: [...MEMORY_TOOLS, ...(connectorsServed ? CONNECTOR_TOOLS : []), ...skillTools] };
+    });
+    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+        const { name, arguments: args = {} } = request.params;
+        if (SKILL_TOOL_NAMES.has(name)) {
+            return skills.call(name, args, config);
+        }
+        if (CONNECTOR_TOOL_NAMES.has(name)) {
+            return callConnectorTool(name, args, config);
+        }
+        return callMemoryTool(name, args, config, fallbackIdempotencyKey(sessionId, extra.requestId));
+    });
     return server;
 }
 export async function runMemoryMcp(config) {

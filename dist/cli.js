@@ -19,7 +19,9 @@ Environment:
 The server exposes three stdio MCP tools: memory_search, memory_save and
 memory_share. When the gateway serves this key the user's Eragon connections,
 it also exposes connector_apps, connector_discover, connector_run (reads only)
-and connector_request_auth.`;
+and connector_request_auth. With Skills read access, it also exposes
+skill_list and skill_get; proposing changes with skill_propose and
+skill_revise also requires Memory write-back.`;
 function explicitUrl(argv) {
     for (let index = 0; index < argv.length; index += 1) {
         const argument = argv[index];
