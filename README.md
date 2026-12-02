@@ -70,7 +70,14 @@ hide the proposal tools.
 | `skill_propose` | Propose a reusable procedure with a kebab-case `name`, `description`, `body`, `reason`, and optional `files` with `path` and `content`. |
 | `skill_revise` | Propose a body-only improvement. Pass `skillId` and `baseVersion` from `skill_get`, the new `body`, and a `reason`. Companion files carry over. |
 
-Proposals wait on **Skills → Installed**. The key owner can **Publish** a new
+A new skill may come back with `status: "published"`: Eragon puts it live at
+once in the key owner's own skills when they keep asking a coding agent for
+that task, have no skill like it, and it carries no files. `reviewUrl` is then
+where they see it. If they already have a similar skill, the proposal is
+refused with that skill's name and ID, and the agent is told to send a
+`skill_revise` of it instead.
+
+Otherwise proposals wait on **Skills → Installed**. The key owner can **Publish** a new
 skill or review the diff and **Accept revision** to apply a draft. The receipt
 returns the skill ID as both `proposalId` and `skillId`, the `kind`
 (`skill` or `revision`), and a clickable `reviewUrl`. The bridge uses its

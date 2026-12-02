@@ -55,7 +55,9 @@ async function gateway(state: {
   skillName?: string;
   dropProposal?: "once" | "always";
   pendingRevision?: boolean;
-  refuseProposal?: { status: number; body: { error: string; message?: string } };
+  refuseProposal?: { status: number; body: { error: string; message?: string; similarSkillId?: unknown; similarSkillName?: unknown } };
+  /** A new skill with no files is published at once (a task the user keeps asking for). */
+  publish?: boolean;
 } = {}) {
   const requests: { method: string | undefined; url: string | undefined; body: unknown }[] = [];
   const proposals: unknown[] = [];
@@ -140,7 +142,8 @@ async function gateway(state: {
           return;
         }
         const result = {
-          proposalId: id, status: "proposed", reviewUrl: state.relativeReview ? "/skills/installed" : installed,
+          proposalId: id, status: state.publish && !revising && (body.files ?? []).length === 0 ? "published" : "proposed",
+          reviewUrl: state.relativeReview ? "/skills/installed" : installed,
           kind: revising ? "revision" : "skill", skillId: id,
           ...(revising ? { baseVersion: version } : {}),
         };
@@ -643,6 +646,51 @@ describe("Flux Skills MCP contract", () => {
       toolError("A proposal for that skill name is already waiting for review on Skills → Installed. A skill with this name is waiting for a team lead to publish."),
     );
     expect(gw.proposals).toEqual([proposal, other]);
+  });
+
+  it("returns a published receipt for a new skill Eragon put live at once, and never accepts one for a revision", async () => {
+    const state: Parameters<typeof gateway>[0] = { publish: true };
+    const gw = await gateway(state);
+    const client = await connect(gw);
+    const { files, ...withoutFiles } = proposal;
+    expect(await client.callTool({ name: "skill_propose", arguments: withoutFiles })).toEqual(
+      jsonResult({ ...receipt, status: "published" }),
+    );
+    // A skill with files still waits for the user.
+    expect(await client.callTool({ name: "skill_propose", arguments: { ...proposal, name: "with-files" } })).toEqual(
+      jsonResult({ ...receipt, proposalId: "skl_3", skillId: "skl_3" }),
+    );
+    expect((await client.listTools()).tools.find(({ name }) => name === "skill_propose")?.description).toContain("published");
+    // A revision always waits: a server that says otherwise is not believed.
+    const lying = await connect({ ...gw, fetchImpl: async (input, init) => {
+      const response = await fetch(input, init);
+      if (init?.method !== "POST" || !String(input).endsWith("/skills/proposals")) return response;
+      return Response.json({ ...(await response.json() as object), status: "published" }, { status: response.status });
+    } });
+    expect(await lying.callTool({ name: "skill_revise", arguments: revision })).toEqual(
+      toolError("Eragon did not return a valid proposal receipt. Check Skills → Installed before submitting again."),
+    );
+  });
+
+  it("names the similar skill the user already has and points the agent to skill_revise", async () => {
+    const state: Parameters<typeof gateway>[0] = { refuseProposal: { status: 409, body: {
+      error: "skill_similar_exists", message: "the skill release-notes already covers this; send a revision of it instead",
+      similarSkillId: "skl_9", similarSkillName: "release-notes",
+    } } };
+    const gw = await gateway(state);
+    const client = await connect(gw);
+    expect(await client.callTool({ name: "skill_propose", arguments: proposal })).toEqual(toolError(
+      "The user already has a similar skill: release-notes (ID skl_9). Nothing was saved. Call skill_get for it and send your improvement with skill_revise instead of proposing a new skill.",
+    ));
+    // An answer without the name still says what to do, and a name with line breaks stays on one line.
+    state.refuseProposal = { status: 409, body: { error: "skill_similar_exists" } };
+    expect(await client.callTool({ name: "skill_propose", arguments: proposal })).toEqual(toolError(
+      "The user already has a similar skill. Nothing was saved. Use skill_list to find it and send your improvement with skill_revise instead of proposing a new skill.",
+    ));
+    state.refuseProposal = { status: 409, body: { error: "skill_similar_exists", similarSkillId: "skl_9", similarSkillName: "release\nnotes" } };
+    expect(await client.callTool({ name: "skill_propose", arguments: proposal })).toEqual(toolError(
+      "The user already has a similar skill: release notes (ID skl_9). Nothing was saved. Call skill_get for it and send your improvement with skill_revise instead of proposing a new skill.",
+    ));
   });
 
   it("replays a lost new proposal once with the identical payload and returns the original ID", async () => {
