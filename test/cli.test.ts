@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveConfig } from "../src/cli.js";
+import { describeLink, resolveConfig, resolveLinkedConfig } from "../src/cli.js";
 
 describe("resolveConfig", () => {
   it("uses Claude Code's existing Gateway environment without storing another secret", () => {
@@ -105,5 +105,30 @@ describe("resolveConfig", () => {
         ERAGON_API_KEY: "memory-key",
       }),
     ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "memory-key" });
+  });
+});
+
+describe("resolveLinkedConfig", () => {
+  it("speaks with the link saved for its Eragon and ignores every key in the environment", async () => {
+    const seen: string[] = [];
+    const resolved = await resolveLinkedConfig(["--url", "https://s.eragon.ai/gw", "--linked"], {
+      ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+      ANTHROPIC_API_KEY: "claude-ai-key",
+      ERAGON_API_KEY: "some-other-key",
+    }, async (origin) => { seen.push(origin); return "esk_savedlink123"; });
+    expect(seen).toEqual(["https://s.eragon.ai"]);
+    expect(resolved).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "esk_savedlink123" });
+  });
+
+  it("tells the person how to link when nothing is saved", async () => {
+    const resolved = await resolveLinkedConfig(["--url", "https://s.eragon.ai/gw", "--linked"], {}, async () => null);
+    expect(resolved).toEqual({ ok: false, error: "This machine is not linked to https://s.eragon.ai. Run: eragon-context-mcp link --url https://s.eragon.ai" });
+  });
+});
+
+describe("describeLink", () => {
+  it("names what a link reaches", () => {
+    expect(describeLink({ memory: { read: true, write: true }, apps: ["linear", "slack"] })).toBe("your Memory, linear, and slack");
+    expect(describeLink({ memory: { read: false, write: false }, apps: ["*"] })).toBe("every app you connected");
   });
 });
