@@ -134,6 +134,7 @@ export async function callRemoteWorkerTool(name, args, config, signal) {
             return errorResult(`Eragon remote worker request failed (HTTP ${response.status}).`);
         }
         if (!isRecord(response.body) ||
+            (name === "remote_worker_steer" && response.body.accepted !== true) ||
             ((name === "remote_worker_spawn" || reading) && !validateWorkerId(response.body.workerId).valid) ||
             (name !== "remote_worker_steer" && (typeof response.body.status !== "string" || response.body.status.length === 0))) {
             throw new Error("Invalid remote worker response.");

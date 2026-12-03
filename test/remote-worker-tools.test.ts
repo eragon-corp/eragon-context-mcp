@@ -23,7 +23,7 @@ const receipt = { workerId: WORKER, status: "queued" };
 
 type Call = { path: string; method: string; body: unknown; authorization: string | null; signal: AbortSignal | null | undefined };
 
-function gateway(answer: (call: Call) => Response | Promise<Response> = () => Response.json(receipt)) {
+function gateway(answer: (call: Call) => Response | Promise<Response> = ({ path }) => Response.json(path === "/v1/workers/steer" ? { accepted: true } : receipt)) {
   const calls: Call[] = [];
   const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const call = {
@@ -121,7 +121,7 @@ describe("remote worker calls", () => {
     for (const [index, name] of workerNames.entries()) {
       const result = await callRemoteWorkerTool(name, payloads[index], { ...g.config, token: contextToken } as BridgeConfig);
       expect(result.isError).toBeUndefined();
-      expect(JSON.parse(text(result))).toEqual(receipt);
+      expect(JSON.parse(text(result))).toEqual(name === "remote_worker_steer" ? { accepted: true } : receipt);
     }
     expect(g.calls.map(({ method, path, body, authorization }) => ({ method, path, body, authorization }))).toEqual(
       ["spawn", "read", "steer", "cancel"].map((operation, index) => ({
@@ -147,6 +147,16 @@ describe("remote worker calls", () => {
     const result = await callRemoteWorkerTool(name, args, g.config);
     expect(result.isError).toBeUndefined();
     expect(JSON.parse(text(result))).toEqual(body);
+    expect(g.calls).toHaveLength(1);
+  });
+
+  it.each([
+    {}, { accepted: false }, { accepted: "true" }, { accepted: 1 }, receipt, { error: "not admitted" },
+  ])("does not confirm steering without literal accepted:true (%j)", async (body) => {
+    const g = gateway(() => Response.json(body));
+    const result = await callRemoteWorkerTool("remote_worker_steer", steer, g.config);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("Could not confirm the remote worker request.");
     expect(g.calls).toHaveLength(1);
   });
 
@@ -288,7 +298,7 @@ describe("remote worker calls", () => {
 
   it("bounds probes, reads and mutations by their own deadlines", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
-    const g = gateway(() => Response.json({ workers: true, ...receipt }));
+    const g = gateway(({ path }) => Response.json(path === "/v1/workers/steer" ? { accepted: true } : { workers: true, ...receipt }));
     await remoteWorkersAvailable(g.config);
     await callRemoteWorkerTool("remote_worker_read", read, g.config);
     await callRemoteWorkerTool("remote_worker_read", { ...read, waitMs: 25_000 }, g.config);
@@ -391,6 +401,7 @@ describe("remote worker MCP registration", () => {
       if (path === "/v1/workers/capabilities") return Response.json({ workers: true });
       if (path === "/v1/connectors/capabilities") return Response.json({ connections: true });
       if (path === "/v1/skills") return Response.json({ skills: [] });
+      if (path === "/v1/workers/steer") return Response.json({ accepted: true });
       return Response.json(path.startsWith("/v1/workers/") ? receipt : { result: [] });
     });
     const client = await connected({ ...g.config, token: contextToken });
