@@ -13,10 +13,16 @@ export declare const MEMORY_INSTRUCTIONS: string;
  * has answered, so it is conditional on the tools being listed.
  */
 export declare const CONNECTION_INSTRUCTIONS: string;
+export declare const REMOTE_WORKER_INSTRUCTIONS: string;
+export type BridgeConfig = Omit<MemoryToolConfig, "token"> & {
+    token?: string;
+    workerToken?: string;
+    contextDisabled?: true;
+};
 export type BridgeOptions = {
     /** Whether the gateway serves this key the user's Eragon connections; the capabilities probe by default. */
     connections?: () => Promise<boolean>;
 };
-export declare function createMemoryMcpServer(config: MemoryToolConfig, options?: BridgeOptions): Server;
-export declare function runMemoryMcp(config: MemoryToolConfig): Promise<void>;
+export declare function createMemoryMcpServer(config: BridgeConfig, options?: BridgeOptions): Server;
+export declare function runMemoryMcp(config: BridgeConfig): Promise<void>;
 //# sourceMappingURL=server.d.ts.map

@@ -16,13 +16,19 @@ Environment:
   ERAGON_CLIENT_LINK  a Client Link made in Eragon: the bridge's own key, used
                       whatever model key the agent runs with
   ERAGON_API_KEY     or ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, without one
+  ERAGON_WORKER_API_KEY  explicit personal Gateway key with workers:execute;
+                         never falls back to a Context credential
+  ERAGON_CONTEXT_DISABLED=1  disable Memory, Skills and Connections
 
-The server exposes three stdio MCP tools: memory_search, memory_save and
+With a Context credential, the server exposes memory_search, memory_save and
 memory_share. When the gateway serves this key the user's Eragon connections,
 it also exposes connector_apps, connector_discover, connector_run (reads only)
 and connector_request_auth. With Skills read access, it also exposes
 skill_list and skill_get; proposing changes with skill_propose and
-skill_revise also requires Memory write-back.`;
+skill_revise also requires Memory write-back.
+When the execution key has workers:execute and the gateway serves it, the bridge
+also exposes remote_worker_spawn, remote_worker_read, remote_worker_steer and
+remote_worker_cancel. Execution consent is independent of Memory consent.`;
 
 type ConfigEnvironment = Partial<
   Record<
@@ -30,6 +36,8 @@ type ConfigEnvironment = Partial<
     | "ANTHROPIC_BASE_URL"
     | "ERAGON_API_KEY"
     | "ERAGON_CLIENT_LINK"
+    | "ERAGON_WORKER_API_KEY"
+    | "ERAGON_CONTEXT_DISABLED"
     | "ANTHROPIC_API_KEY"
     | "ANTHROPIC_AUTH_TOKEN",
     string
@@ -37,7 +45,7 @@ type ConfigEnvironment = Partial<
 >;
 
 export type ResolvedConfig =
-  | { ok: true; gatewayUrl: string; token: string }
+  | { ok: true; gatewayUrl: string; token?: string; workerToken?: string; contextDisabled?: true }
   | { ok: false; error: string };
 
 function explicitUrl(argv: string[]): string | undefined {
@@ -55,6 +63,7 @@ export function resolveConfig(
 ): ResolvedConfig {
   const gatewayUrl =
     explicitUrl(argv) ?? environment.ERAGON_GATEWAY_URL ?? environment.ANTHROPIC_BASE_URL;
+  const contextDisabled = environment.ERAGON_CONTEXT_DISABLED === "1";
   // A Client Link is the bridge's own key (ERA-5056): Context only, refused on
   // every model route, so it is never the model key and is not compared with
   // one. It reaches Memory and the user's Eragon connections whatever the
@@ -67,6 +76,7 @@ export function resolveConfig(
   // a stale ERAGON_API_KEY left in a shell profile after the model key was
   // replaced did exactly that. Only a gateway base URL makes the two comparable.
   if (
+    !contextDisabled &&
     (link === undefined || link === "") &&
     environment.ANTHROPIC_BASE_URL !== undefined &&
     environment.ERAGON_API_KEY !== undefined &&
@@ -79,17 +89,18 @@ export function resolveConfig(
         "ERAGON_API_KEY is not the key your model calls use, so Memory would be saved under a different key. Unset ERAGON_API_KEY, or set it to the same Gateway key.",
     };
   }
-  const token = link !== undefined && link !== "" ? link : environment.ERAGON_API_KEY ?? modelKey;
+  const token = contextDisabled ? undefined : link !== undefined && link !== "" ? link : environment.ERAGON_API_KEY ?? modelKey;
+  const workerToken = environment.ERAGON_WORKER_API_KEY?.trim();
   if (gatewayUrl === undefined || gatewayUrl.trim() === "") {
     return {
       ok: false,
       error: "Pass --url https://<your-eragon>/gw or set ERAGON_GATEWAY_URL.",
     };
   }
-  if (token === undefined || token.trim() === "") {
+  if (!token?.trim() && !workerToken) {
     return {
       ok: false,
-      error: "Set ERAGON_API_KEY, ANTHROPIC_API_KEY, or ANTHROPIC_AUTH_TOKEN to a personal Gateway key.",
+      error: "Set ERAGON_WORKER_API_KEY for remote workers, or ERAGON_API_KEY, ANTHROPIC_API_KEY, or ANTHROPIC_AUTH_TOKEN for Context.",
     };
   }
   let parsed: URL;
@@ -101,7 +112,13 @@ export function resolveConfig(
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return { ok: false, error: "The Eragon Gateway URL must use HTTPS or HTTP." };
   }
-  return { ok: true, gatewayUrl: gatewayUrl.replace(/\/+$/, ""), token };
+  return {
+    ok: true,
+    gatewayUrl: gatewayUrl.replace(/\/+$/, ""),
+    ...(token?.trim() ? { token } : {}),
+    ...(workerToken ? { workerToken } : {}),
+    ...(contextDisabled ? { contextDisabled: true } : {}),
+  };
 }
 
 function values(argv: string[], flag: string): string[] {

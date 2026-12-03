@@ -3,7 +3,7 @@
 Connect coding agents to the key owner's Eragon Memory, and to the apps they
 connected in Eragon, through a narrow local MCP bridge.
 
-The bridge always exposes three Memory tools:
+When a Context credential is configured, the bridge exposes three Memory tools:
 
 - `memory_search` searches permission-filtered General Memory.
 - `memory_save` writes durable facts, preferences, procedures, or contacts to
@@ -45,6 +45,61 @@ present in the coding agent's environment.
 - **Allow Memory write-back** enabled for `memory_save` and `memory_share`
 
 Use an HTTPS Gateway URL outside isolated local testing.
+
+## Remote workers
+
+Remote workers require an Eragon server that serves the worker endpoints and a
+personal Gateway key explicitly granted `workers:execute`. The bridge reads that
+key only from `ERAGON_WORKER_API_KEY`. It never falls back to a Client Link,
+Context key, or model key. The client or launcher must forward the variable to
+the bridge without writing its value into MCP configuration.
+The execution key may be the same personal key used for inference, but its
+execution grant must be approved separately. Configuring a model or Context key
+alone never enables workers.
+
+When `GET /gw/v1/workers/capabilities` returns `{ "workers": true }` for that
+key, the bridge lists four additional tools. Each tool listing probes again,
+waiting at most five seconds; an older server, refusal, malformed reply or
+timeout hides only the worker tools. Initialization makes no Gateway request.
+
+- `remote_worker_spawn` starts an explicit task and returns a durable `workerId`.
+- `remote_worker_read` reads progress and results, optionally waiting up to
+  25 seconds. Keep the returned cursor when paging or reconnecting.
+- `remote_worker_steer` sends a further instruction without restarting a terminal
+  worker.
+- `remote_worker_cancel` requests cancellation by `workerId`. A request is not
+  confirmation that execution stopped; read the resulting state.
+
+Tool arguments match the server's strict camelCase request schemas:
+
+| Tool | Required | Optional |
+|---|---|---|
+| `remote_worker_spawn` | `requestId`, nonblank `task` (up to 20,000 UTF-16 units) | `context` (80,000 units), `attachments` (up to 8 uploaded-file references, 1–200 units each), `clientSessionId` (1–200 units), `timeoutSeconds` (integer 30–3600; default 900) |
+| `remote_worker_read` | `workerId` | `afterSeq` (nonnegative safe integer; default 0), `limit` (integer 1–250; default 100), `waitMs` (integer 0–25000; default 0) |
+| `remote_worker_steer` | `workerId`, `requestId`, nonblank `text` (20,000 units) | None |
+| `remote_worker_cancel` | `workerId` | None |
+
+`requestId` is 8–64 characters matching `[A-Za-z0-9._:-]+`; `workerId` is
+1–100 characters matching `[A-Za-z0-9_-]+`. Unknown fields and coerced values
+are refused before HTTP. The bridge preserves supplied text and leaves defaults
+to the server. Steering and cancellation receipts are returned as the API sends
+them, without inventing a common worker envelope.
+
+Spawn and steer require a stable `requestId` for retries of the same content.
+The bridge never retries writes automatically. A lost response can mean work was
+accepted, not that nothing happened. Responses are limited to 2 MiB.
+
+The primary harness remains the coordinator; native child threads are
+unnecessary. Workers cannot delegate more workers. Only explicit task context
+and authorized uploaded-file references are sent. No local files or conversation
+are synchronized, and returned patches are not applied automatically.
+
+Execution consent is independent of Memory consent. A worker credential alone
+does not enable Context. For workers-only installs, the Flux launcher sets
+`ERAGON_CONTEXT_DISABLED=1`: no Memory, Skills or Connections are listed, probed
+or called, even if a saved Context key still has those grants.
+Codex must forward `ERAGON_WORKER_API_KEY` and, for workers-only use,
+`ERAGON_CONTEXT_DISABLED` by name through its MCP entry's `env_vars`.
 
 ## Skills
 
