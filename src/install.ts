@@ -7,6 +7,10 @@
  * its own environment at run time (ERAGON_API_KEY, or ANTHROPIC_AUTH_TOKEN for
  * Claude Code), so a key that is replaced never lingers in a file. A file it
  * changes is first copied beside itself as `<file>.eragon-backup`.
+ *
+ * `linked`: the bridge reads the Client Link `eragon-context-mcp link` saved
+ * in the system's secret store (`--linked`), so the entry forwards no key at
+ * all and the agent's model login, whatever it is, is never touched.
  */
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -51,6 +55,9 @@ function child(parent: JsonObject, key: string): JsonObject {
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
+/** The bridge's arguments: its Gateway, and with a saved link, `--linked`. */
+const bridgeArgs = (gatewayUrl: string, linked: boolean): string[] => ["--url", gatewayUrl, ...(linked ? ["--linked"] : [])];
+
 const TOML_HEADER = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/;
 
 /**
@@ -63,7 +70,7 @@ const TOML_HEADER = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/;
  * entry written as an inline table or dotted key is refused rather than
  * guessed at.
  */
-export function codexConfig(current: string, gatewayUrl: string): string {
+export function codexConfig(current: string, gatewayUrl: string, linked = false): string {
   const kept: string[] = [];
   let table = "";
   let skipping = false;
@@ -87,8 +94,8 @@ export function codexConfig(current: string, gatewayUrl: string): string {
   const entry = [
     `[mcp_servers.${SERVER}]`,
     `command = "${COMMAND}"`,
-    `args = ["--url", ${JSON.stringify(gatewayUrl)}]`,
-    `env_vars = ["${KEY_VARIABLE}"]`,
+    `args = [${bridgeArgs(gatewayUrl, linked).map((arg) => JSON.stringify(arg)).join(", ")}]`,
+    ...(linked ? [] : [`env_vars = ["${KEY_VARIABLE}"]`]),
   ].join("\n");
   return body === "" ? `${entry}\n` : `${body}\n\n${entry}\n`;
 }
@@ -98,7 +105,7 @@ export function codexConfig(current: string, gatewayUrl: string): string {
  * codemode, hides MCP tools until a script searches for them; on the PR
  * preview that cost a correction three attempts, and direct exposure took one.
  */
-export function piMcpConfig(current: string | undefined, gatewayUrl: string): string {
+export function piMcpConfig(current: string | undefined, gatewayUrl: string, linked = false): string {
   const config = parseObject(current, "mcp.json");
   return json({
     ...config,
@@ -106,8 +113,8 @@ export function piMcpConfig(current: string | undefined, gatewayUrl: string): st
       ...child(config, "mcpServers"),
       [SERVER]: {
         command: COMMAND,
-        args: ["--url", gatewayUrl],
-        env: { [KEY_VARIABLE]: `\${${KEY_VARIABLE}}` },
+        args: bridgeArgs(gatewayUrl, linked),
+        ...(linked ? {} : { env: { [KEY_VARIABLE]: `\${${KEY_VARIABLE}}` } }),
         exposure: "direct",
       },
     },
@@ -140,7 +147,7 @@ export function piModelsConfig(current: string | undefined, gatewayUrl: string, 
  * model is named. Its own provider, not an override of `anthropic`, so the
  * person's direct Anthropic setup keeps working.
  */
-export function opencodeConfig(current: string | undefined, gatewayUrl: string, model: string | undefined): string {
+export function opencodeConfig(current: string | undefined, gatewayUrl: string, model: string | undefined, linked = false): string {
   const config = parseObject(current, "opencode.json");
   const providers = child(config, "provider");
   const existing = child(providers, SERVER);
@@ -164,8 +171,8 @@ export function opencodeConfig(current: string | undefined, gatewayUrl: string, 
       ...child(config, "mcp"),
       [SERVER]: {
         type: "local",
-        command: [COMMAND, "--url", gatewayUrl],
-        environment: { [KEY_VARIABLE]: `{env:${KEY_VARIABLE}}` },
+        command: [COMMAND, ...bridgeArgs(gatewayUrl, linked)],
+        ...(linked ? {} : { environment: { [KEY_VARIABLE]: `{env:${KEY_VARIABLE}}` } }),
         enabled: true,
       },
     },
@@ -231,14 +238,25 @@ const run = promisify(execFile);
 
 type Plan = { files: Array<{ file: string; next: (current: string | undefined) => string }>; commands: string[][]; notes: string[] };
 
-function plan(agent: Agent, gatewayUrl: string, model: string | undefined, env: InstallEnvironment): Plan {
+function plan(agent: Agent, gatewayUrl: string, model: string | undefined, env: InstallEnvironment, linked: boolean): Plan {
   // Windows has no HOME; its agents keep their config under the profile directory.
   const home = env.HOME ?? env.USERPROFILE ?? homedir();
-  const missingKey = env[KEY_VARIABLE] === undefined
+  const missingKey = env[KEY_VARIABLE] === undefined && !linked
     ? [`Export ${KEY_VARIABLE}=<your personal Gateway key> in the shell you start it from.`]
     : [];
   switch (agent) {
     case "claude-code":
+      if (linked) {
+        // The bridge reads its own link; Claude Code's login stays its own.
+        return {
+          files: [],
+          commands: [
+            ["claude", "mcp", "remove", SERVER, "--scope", "user"],
+            ["claude", "mcp", "add", "--scope", "user", SERVER, "--", COMMAND, ...bridgeArgs(gatewayUrl, true)],
+          ],
+          notes: [],
+        };
+      }
       return {
         files: [],
         // Claude Code passes its whole environment to the bridge, which reads
@@ -259,7 +277,7 @@ function plan(agent: Agent, gatewayUrl: string, model: string | undefined, env: 
     case "codex": {
       const codexHome = env.CODEX_HOME ?? join(home, ".codex");
       return {
-        files: [{ file: join(codexHome, "config.toml"), next: (current) => codexConfig(current ?? "", gatewayUrl) }],
+        files: [{ file: join(codexHome, "config.toml"), next: (current) => codexConfig(current ?? "", gatewayUrl, linked) }],
         commands: [],
         notes: missingKey,
       };
@@ -268,7 +286,7 @@ function plan(agent: Agent, gatewayUrl: string, model: string | undefined, env: 
       const dir = env.PI_CODING_AGENT_DIR ?? join(home, ".pi", "agent");
       return {
         files: [
-          { file: join(dir, "mcp.json"), next: (current) => piMcpConfig(current, gatewayUrl) },
+          { file: join(dir, "mcp.json"), next: (current) => piMcpConfig(current, gatewayUrl, linked) },
           ...(model === undefined
             ? []
             : [{ file: join(dir, "models.json"), next: (current: string | undefined) => piModelsConfig(current, gatewayUrl, model) }]),
@@ -280,7 +298,7 @@ function plan(agent: Agent, gatewayUrl: string, model: string | undefined, env: 
     case "opencode": {
       const dir = join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "opencode");
       return {
-        files: [{ file: join(dir, "opencode.json"), next: (current) => opencodeConfig(current, gatewayUrl, model) }],
+        files: [{ file: join(dir, "opencode.json"), next: (current) => opencodeConfig(current, gatewayUrl, model, linked) }],
         commands: [],
         notes: [...missingKey, ...(model === undefined ? [] : [`Start it with: opencode --model ${SERVER}/${model}`])],
       };
@@ -299,6 +317,8 @@ export async function install(options: {
   model: string | undefined;
   env: InstallEnvironment;
   dryRun: boolean;
+  /** Register the bridge to read the link `link` saved, forwarding no key. */
+  linked?: boolean;
 }): Promise<InstallReport[]> {
   const wanted: Agent[] = [];
   for (const agent of AGENTS) {
@@ -307,7 +327,7 @@ export async function install(options: {
   }
   const reports: InstallReport[] = [];
   for (const agent of wanted) {
-    const steps = plan(agent, options.gatewayUrl, options.model, options.env);
+    const steps = plan(agent, options.gatewayUrl, options.model, options.env, options.linked === true);
     if (!options.dryRun) {
       for (const { file, next } of steps.files) {
         const current = await readOptional(file);

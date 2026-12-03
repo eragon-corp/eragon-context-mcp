@@ -55,6 +55,29 @@ describe("codexConfig", () => {
   });
 });
 
+describe("a linked bridge", () => {
+  it("forwards no key and reads its own link, in every agent's entry", () => {
+    const codex = codexConfig("", GW, true);
+    expect(codex).toContain(`args = ["--url", "${GW}", "--linked"]`);
+    expect(codex).not.toContain("env_vars");
+    const pi = JSON.parse(piMcpConfig(undefined, GW, true));
+    expect(pi.mcpServers.eragon).toEqual({ command: "eragon-context-mcp", args: ["--url", GW, "--linked"], exposure: "direct" });
+    const opencode = JSON.parse(opencodeConfig(undefined, GW, undefined, true));
+    expect(opencode.mcp.eragon).toEqual({ type: "local", command: ["eragon-context-mcp", "--url", GW, "--linked"], enabled: true });
+    expect(opencode).not.toHaveProperty("provider");
+  });
+
+  it("registers Claude Code's bridge without asking for its model login", async () => {
+    const [report] = await install({ agents: ["claude-code"], gatewayUrl: GW, model: undefined, env: {}, dryRun: true, linked: true });
+    expect(report).toEqual({
+      agent: "claude-code",
+      files: [],
+      commands: ["claude mcp remove eragon --scope user", `claude mcp add --scope user eragon -- eragon-context-mcp --url ${GW} --linked`],
+      notes: [],
+    });
+  });
+});
+
 describe("piMcpConfig", () => {
   it("declares the bridge's two tools directly and reads the key from the environment", () => {
     const next = JSON.parse(piMcpConfig('{"mcpServers":{"fs":{"command":"fs-mcp"}}}', GW));

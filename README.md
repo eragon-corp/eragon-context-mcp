@@ -37,6 +37,29 @@ a team or the workspace only when the key owner approves a share in Eragon. It n
 the Gateway key in MCP configuration; the child process reads the key already
 present in the coding agent's environment.
 
+## Link any coding agent
+
+One command connects every coding agent on this machine (Claude Code, Codex,
+Pi, OpenCode) to your Eragon Memory and connections, whatever model login each
+one uses: a Claude.ai or ChatGPT sign-in, an API key, or Eragon Flux.
+
+```sh
+eragon-context-mcp link --url https://<your-eragon>
+```
+
+It shows a code and opens Eragon in the browser. There you choose Memory and
+the apps the agents may use, and approve. The link (a Client Link: Context
+only, never a model key) is saved in the system keychain (the macOS login
+keychain, the Secret Service on Linux, DPAPI on Windows; a file only you can
+read where none is available), and the bridge is registered with each agent
+found on PATH, or each `--agent` named, to read it at start (`--linked`). No
+MCP configuration holds the link, and the agents' model logins are not
+touched. The link lasts 90 days; run `link` again to renew it or to add apps
+you connected since.
+
+`eragon-context-mcp unlink --url https://<your-eragon>` removes it from this
+machine. To revoke it, remove it in Eragon under **Connections › Coding agents**.
+
 ## Requirements
 
 - Node.js 22.19 or newer
