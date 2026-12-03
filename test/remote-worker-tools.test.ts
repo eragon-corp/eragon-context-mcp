@@ -179,8 +179,9 @@ describe("remote worker calls", () => {
       { task: "" }, { task: " \n\t" }, { task: "x".repeat(20_001) }, { task: "😀".repeat(10_001) },
       { context: "x".repeat(80_001) }, { context: "😀".repeat(40_001) }, { context: null },
       { attachments: Array(9).fill("file") }, { attachments: "file" }, { attachments: [""] },
-      { attachments: [3] }, { attachments: ["😀".repeat(101)] },
+      { attachments: [3] }, { attachments: ["😀".repeat(101)] }, { attachments: ["file\0reference"] },
       { clientSessionId: "" }, { clientSessionId: "x".repeat(201) }, { clientSessionId: "😀".repeat(101) },
+      { clientSessionId: "client\0session" },
       { timeoutSeconds: "30" }, { timeoutSeconds: null }, { timeoutSeconds: 29 }, { timeoutSeconds: 3_601 },
       { timeoutSeconds: 30.5 }, { timeoutSeconds: NaN }, { timeoutSeconds: Infinity },
       { extra: "unknown" },
@@ -204,6 +205,14 @@ describe("remote worker calls", () => {
     const g = gateway();
     expect((await callRemoteWorkerTool(name, args, g.config)).isError).toBe(true);
     expect(g.calls).toEqual([]);
+  });
+
+  it("preserves non-NUL opaque identifiers without interpreting literal escapes", async () => {
+    const g = gateway();
+    const args = { ...spawn, attachments: ["file\\u0000reference/😀"], clientSessionId: "client\\u0000session/😀" };
+    expect((await callRemoteWorkerTool("remote_worker_spawn", args, g.config)).isError).toBeUndefined();
+    expect(g.calls).toHaveLength(1);
+    expect(g.calls[0]!.body).toEqual(args);
   });
 
   it("refuses a direct tool call with no execution key, even with Context configured", async () => {
@@ -452,6 +461,25 @@ describe("remote worker MCP registration", () => {
     const client = await connected(g.config);
     expect((await client.callTool({ name: "remote_worker_cancel", arguments: { workerId: WORKER, requestId: "unknown-field" } })).isError).toBe(true);
     expect(g.calls).toEqual([]);
+  });
+
+  it.each([false, true])("bounds invalid argument results when discovery hides workers (execution key: %s)", async (configured) => {
+    const g = gateway(({ path }) => path === "/v1/workers/capabilities"
+      ? Response.json({ workers: false }) : new Response(null, { status: 404 }));
+    const client = await connected({
+      gatewayUrl: GATEWAY, token: contextToken, fetchImpl: g.config.fetchImpl,
+      ...(configured ? { workerToken } : {}),
+    });
+    expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(["memory_search", "memory_save", "memory_share"]);
+    expect(g.calls.filter(({ path }) => path.startsWith("/v1/workers/"))).toHaveLength(configured ? 1 : 0);
+    vi.mocked(g.config.fetchImpl).mockClear();
+    const args = { ...read, ...Object.fromEntries(Array.from({ length: 12_000 }, (_, index) => [`unknown_${index}`, true])) };
+    const result = await client.callTool({ name: "remote_worker_read", arguments: args });
+    expect(g.config.fetchImpl).not.toHaveBeenCalled();
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(128);
+    expect(result).toEqual({
+      isError: true, content: [{ type: "text", text: "Invalid arguments for remote_worker_read." }],
+    });
   });
 
   it("propagates MCP read cancellation to HTTP, not to the worker lifecycle", async () => {

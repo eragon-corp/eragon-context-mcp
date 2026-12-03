@@ -15,8 +15,8 @@ export const REMOTE_WORKER_TOOLS = [
                 requestId,
                 task,
                 context: { type: "string", maxLength: CHARACTER_LIMITS.context },
-                attachments: { type: "array", items: { type: "string", minLength: 1, maxLength: 200 }, maxItems: 8 },
-                clientSessionId: { type: "string", minLength: 1, maxLength: CHARACTER_LIMITS.clientSessionId },
+                attachments: { type: "array", items: { type: "string", minLength: 1, maxLength: 200, pattern: "^[^\\u0000]+$" }, maxItems: 8 },
+                clientSessionId: { type: "string", minLength: 1, maxLength: CHARACTER_LIMITS.clientSessionId, pattern: "^[^\\u0000]+$" },
                 timeoutSeconds: { type: "integer", minimum: 30, maximum: 3_600, default: 900 },
             },
             required: ["requestId", "task"],
@@ -106,7 +106,7 @@ export async function callRemoteWorkerTool(name, args, config, signal) {
         return errorResult("Unknown Eragon remote worker tool.");
     const parsed = operation.validate(args);
     if (!parsed.valid)
-        return errorResult(`Invalid arguments for ${name}: ${parsed.errorMessage}`);
+        return errorResult(`Invalid arguments for ${name}.`);
     const body = parsed.data;
     // JSON Schema counts code points; Eragon's protocol bounds JavaScript string length.
     if (Object.entries(CHARACTER_LIMITS).some(([field, max]) => typeof body[field] === "string" && body[field].length > max) ||
