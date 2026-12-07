@@ -50,6 +50,31 @@ describe("the user's Eragon connections", () => {
     expect(await connectionsAvailable({ gatewayUrl: GATEWAY, token: "t", fetchImpl: broken })).toBe(false);
   });
 
+  it("advertises reviewed writes only while the gateway grants them and forwards a stable retry ID", async () => {
+    const capabilities = { connections: true, connectorWrites: false };
+    const g = gateway({
+      "GET /v1/connectors/capabilities": { status: 200, body: capabilities },
+      "POST /v1/connectors/run": { status: 200, body: { result: { status: "executed" } } },
+    });
+    const server = createMemoryMcpServer({ gatewayUrl: GATEWAY, token: "t", fetchImpl: g.fetchImpl });
+    const client = new Client({ name: "test", version: "0.0.0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(b), client.connect(a)]);
+    try {
+      const description = async () => (await client.listTools()).tools.find((tool) => tool.name === "connector_run")?.description;
+      expect(await description()).toContain("Reads only");
+      capabilities.connectorWrites = true;
+      expect(await description()).toContain("reviewedWrites");
+      const args = { app: "linear", tool: "linear.trash_issue", arguments: { issue_id: "e00f848c-27a8-4795-a201-9c0676469c2c", request_id: "retry-linear-01" } };
+      for (let i = 0; i < 2; i++) await client.callTool({ name: "connector_run", arguments: args });
+      expect(g.calls.filter((call) => call.path === "/v1/connectors/run").map((call) => call.body)).toEqual([args, args]);
+      capabilities.connectorWrites = false;
+      expect(await description()).toContain("Reads only");
+    } finally {
+      await client.close();
+    }
+  });
+
   it("each tool reaches its gateway path with what the agent gave it", async () => {
     const g = gateway({
       "GET /v1/connectors/apps": { status: 200, body: { apps: ["linear", "slack"] } },

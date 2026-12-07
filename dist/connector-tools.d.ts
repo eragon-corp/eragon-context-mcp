@@ -23,6 +23,12 @@ export declare const CAPABILITIES_TIMEOUT_MS = 5000;
  * failure, a timeout, a 404 from a server without them, or a key without
  * the grant, is "no": the bridge lists Memory alone, as before.
  */
+export type ConnectorCapabilities = {
+    connections: boolean;
+    connectorWrites: boolean;
+};
+export declare function connectorTools(capabilities: ConnectorCapabilities): Tool[];
+export declare function connectorCapabilities(config: ConnectorToolConfig, timeoutMs?: number): Promise<ConnectorCapabilities>;
 export declare function connectionsAvailable(config: ConnectorToolConfig, timeoutMs?: number): Promise<boolean>;
 export declare function callConnectorTool(name: string, args: Record<string, unknown>, config: ConnectorToolConfig): Promise<CallToolResult>;
 //# sourceMappingURL=connector-tools.d.ts.map

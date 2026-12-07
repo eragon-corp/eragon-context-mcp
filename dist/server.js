@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { callConnectorTool, connectionsAvailable, CONNECTOR_TOOL_NAMES, CONNECTOR_TOOLS } from "./connector-tools.js";
+import { callConnectorTool, connectorCapabilities, connectorTools, CONNECTOR_TOOL_NAMES } from "./connector-tools.js";
 import { callMemoryTool, MEMORY_TOOLS } from "./memory-tools.js";
 import { createSkillSession, SKILL_TOOL_NAMES } from "./skill-tools.js";
 import { VERSION } from "./version.js";
@@ -28,21 +28,17 @@ export const MEMORY_INSTRUCTIONS = [
  */
 export const CONNECTION_INSTRUCTIONS = [
     "If connector_apps is among your tools: when the work needs something from an app the user connected in Eragon (Linear, Slack, Gmail, Drive, GitHub, and others), read it through connector_apps, connector_discover and connector_run rather than asking the user to paste it.",
-    "These are reads only. To create, change, send or delete anything in an app, ask the user to do it.",
+    "If connector_run advertises reviewed writes, use only the reviewedWrites IDs returned by connector_discover. Otherwise the connection tools are read-only; ask the user to do the write.",
     "When the user asks about an app that connector_apps does not list, or connector_run says an app is not connected or needs a new sign-in, call connector_request_auth for it and give the user the link it returns. Never offer to connect an app an administrator has disabled.",
 ].join("\n");
 export function createMemoryMcpServer(config, options = {}) {
     const sessionId = randomUUID();
-    const probe = options.connections ?? (() => connectionsAvailable(config));
-    // Asked once a yes is in; a no is asked again at the next list, so a grant
-    // or a server that arrives later is picked up without a restart.
-    let served;
-    const connections = async () => {
-        const answer = await (served ??= probe());
-        if (!answer)
-            served = undefined;
-        return answer;
-    };
+    const probe = async () => options.connections === undefined
+        ? connectorCapabilities(config)
+        : { connections: await options.connections(), connectorWrites: false };
+    // Recheck on each tool list so it reflects a withdrawn write grant.
+    let probing;
+    const connections = () => probing ??= probe().finally(() => { probing = undefined; });
     const server = new Server({ name: "eragon-context", version: VERSION }, 
     // listChanged: the skill session says when the server starts or stops
     // serving skills; the connector probe is asked again at each list.
@@ -51,7 +47,7 @@ export function createMemoryMcpServer(config, options = {}) {
     server.onclose = () => skills.close();
     server.setRequestHandler(ListToolsRequestSchema, async () => {
         const [connectorsServed, skillTools] = await Promise.all([connections(), skills.list(config)]);
-        return { tools: [...MEMORY_TOOLS, ...(connectorsServed ? CONNECTOR_TOOLS : []), ...skillTools] };
+        return { tools: [...MEMORY_TOOLS, ...connectorTools(connectorsServed), ...skillTools] };
     });
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         const { name, arguments: args = {} } = request.params;
