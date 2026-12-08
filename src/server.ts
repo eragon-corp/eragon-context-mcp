@@ -4,7 +4,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
-import { callConnectorTool, connectionsAvailable, CONNECTOR_TOOL_NAMES, CONNECTOR_TOOLS } from "./connector-tools.js";
+import { callConnectorTool, connectorCapabilities, connectorTools, CONNECTOR_TOOL_NAMES, type ConnectorCapabilities } from "./connector-tools.js";
 import { callMemoryTool, MEMORY_TOOLS, type MemoryToolConfig } from "./memory-tools.js";
 import { callRemoteWorkerTool, remoteWorkersAvailable, REMOTE_WORKER_TOOL_NAMES, REMOTE_WORKER_TOOLS } from "./remote-worker-tools.js";
 import { createSkillSession, SKILL_TOOL_NAMES } from "./skill-tools.js";
@@ -37,7 +37,7 @@ export const MEMORY_INSTRUCTIONS = [
  */
 export const CONNECTION_INSTRUCTIONS = [
   "If connector_apps is among your tools: when the work needs something from an app the user connected in Eragon (Linear, Slack, Gmail, Drive, GitHub, and others), read it through connector_apps, connector_discover and connector_run rather than asking the user to paste it.",
-  "These are reads only. To create, change, send or delete anything in an app, ask the user to do it.",
+  "If connector_run advertises reviewed writes, use only the reviewedWrites IDs returned by connector_discover. Otherwise the connection tools are read-only; ask the user to do the write.",
   "When the user asks about an app that connector_apps does not list, or connector_run says an app is not connected or needs a new sign-in, call connector_request_auth for it and give the user the link it returns. Never offer to connect an app an administrator has disabled.",
 ].join("\n");
 
@@ -57,15 +57,15 @@ export type BridgeOptions = {
 export function createMemoryMcpServer(config: BridgeConfig, options: BridgeOptions = {}): Server {
   const sessionId = randomUUID();
   const context = config.contextDisabled || config.token === undefined ? undefined : { ...config, token: config.token };
-  const probe = () => context === undefined ? Promise.resolve(false) : (options.connections?.() ?? connectionsAvailable(context));
-  // Asked once a yes is in; a no is asked again at the next list, so a grant
-  // or a server that arrives later is picked up without a restart.
-  let served: Promise<boolean> | undefined;
-  const connections = async () => {
-    const answer = await (served ??= probe());
-    if (!answer) served = undefined;
-    return answer;
+  const probe = async (): Promise<ConnectorCapabilities> => {
+    if (context === undefined) return { connections: false, connectorWrites: false };
+    return options.connections === undefined
+      ? connectorCapabilities(context)
+      : { connections: await options.connections(), connectorWrites: false };
   };
+  // Recheck on each tool list so it reflects a withdrawn write grant.
+  let probing: Promise<ConnectorCapabilities> | undefined;
+  const connections = () => probing ??= probe().finally(() => { probing = undefined; });
   const server = new Server(
     { name: "eragon-context", version: VERSION },
     // listChanged: the skill session says when the server starts or stops
@@ -75,12 +75,12 @@ export function createMemoryMcpServer(config: BridgeConfig, options: BridgeOptio
   const skills = createSkillSession(() => { server.sendToolListChanged().catch(() => undefined); });
   server.onclose = () => skills.close();
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const [connectorsServed, skillTools, workersServed] = await Promise.all([
+    const [capabilities, skillTools, workersServed] = await Promise.all([
       connections(),
       context === undefined ? [] : skills.list(context),
       remoteWorkersAvailable(config),
     ]);
-    return { tools: [...(context === undefined ? [] : MEMORY_TOOLS), ...(connectorsServed ? CONNECTOR_TOOLS : []), ...skillTools, ...(workersServed ? REMOTE_WORKER_TOOLS : [])] };
+    return { tools: [...(context === undefined ? [] : MEMORY_TOOLS), ...connectorTools(capabilities), ...skillTools, ...(workersServed ? REMOTE_WORKER_TOOLS : [])] };
   });
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args = {} } = request.params;
