@@ -5,7 +5,7 @@ function retryAfterSeconds(header) {
     const seconds = /^\d+$/.test(header) ? Number(header) : (Date.parse(header) - Date.now()) / 1000;
     return Number.isFinite(seconds) ? Math.max(0, seconds) : undefined;
 }
-export async function requestGateway({ gatewayUrl, token, path, method = "POST", body, fetchImpl = fetch, signal, timeoutMs, responseType, retryOnNetworkError = false, }) {
+export async function requestGateway({ gatewayUrl, token, path, method = "POST", body, fetchImpl = fetch, signal, timeoutMs, maxResponseBytes, responseType, retryOnNetworkError = false, }) {
     if (timeoutMs !== undefined && timeoutMs <= 0)
         throw new Error("Eragon request timed out.");
     const base = gatewayUrl.replace(/\/+$/, "");
@@ -35,7 +35,29 @@ export async function requestGateway({ gatewayUrl, token, path, method = "POST",
         }
         response = await fetchImpl(url, init);
     }
-    const text = await response.text();
+    let text;
+    if (maxResponseBytes === undefined) {
+        text = await response.text();
+    }
+    else {
+        const chunks = [];
+        let bytes = 0;
+        const reader = response.body?.getReader();
+        if (reader !== undefined) {
+            while (true) {
+                const chunk = await reader.read();
+                if (chunk.done)
+                    break;
+                bytes += chunk.value.byteLength;
+                if (bytes > maxResponseBytes) {
+                    await reader.cancel().catch(() => undefined);
+                    throw new Error("Eragon response exceeds the byte limit.");
+                }
+                chunks.push(chunk.value);
+            }
+        }
+        text = Buffer.concat(chunks).toString("utf8");
+    }
     const retryAfter = retryAfterSeconds(response.headers?.get("retry-after"));
     const result = { status: response.status, ...(retryAfter === undefined ? {} : { retryAfterSeconds: retryAfter }) };
     if (responseType === "text" && response.status === 200)

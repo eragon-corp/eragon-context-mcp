@@ -14,8 +14,9 @@ export type GatewayRequest = {
     /** The caller's own abort. With `timeoutMs` too, whichever comes first ends the request. */
     signal?: AbortSignal;
     timeoutMs?: number;
+    maxResponseBytes?: number;
     responseType?: "text";
     retryOnNetworkError?: boolean;
 };
-export declare function requestGateway({ gatewayUrl, token, path, method, body, fetchImpl, signal, timeoutMs, responseType, retryOnNetworkError, }: GatewayRequest): Promise<GatewayResponse>;
+export declare function requestGateway({ gatewayUrl, token, path, method, body, fetchImpl, signal, timeoutMs, maxResponseBytes, responseType, retryOnNetworkError, }: GatewayRequest): Promise<GatewayResponse>;
 //# sourceMappingURL=client.d.ts.map

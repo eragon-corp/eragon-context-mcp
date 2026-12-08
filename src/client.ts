@@ -23,6 +23,7 @@ export type GatewayRequest = {
   /** The caller's own abort. With `timeoutMs` too, whichever comes first ends the request. */
   signal?: AbortSignal;
   timeoutMs?: number;
+  maxResponseBytes?: number;
   responseType?: "text";
   retryOnNetworkError?: boolean;
 };
@@ -36,6 +37,7 @@ export async function requestGateway({
   fetchImpl = fetch,
   signal,
   timeoutMs,
+  maxResponseBytes,
   responseType,
   retryOnNetworkError = false,
 }: GatewayRequest): Promise<GatewayResponse> {
@@ -66,7 +68,27 @@ export async function requestGateway({
     }
     response = await fetchImpl(url, init);
   }
-  const text = await response.text();
+  let text: string;
+  if (maxResponseBytes === undefined) {
+    text = await response.text();
+  } else {
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    const reader = response.body?.getReader();
+    if (reader !== undefined) {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        bytes += chunk.value.byteLength;
+        if (bytes > maxResponseBytes) {
+          await reader.cancel().catch(() => undefined);
+          throw new Error("Eragon response exceeds the byte limit.");
+        }
+        chunks.push(chunk.value);
+      }
+    }
+    text = Buffer.concat(chunks).toString("utf8");
+  }
   const retryAfter = retryAfterSeconds(response.headers?.get("retry-after"));
   const result = { status: response.status, ...(retryAfter === undefined ? {} : { retryAfterSeconds: retryAfter }) };
   if (responseType === "text" && response.status === 200) return { ...result, body: text };

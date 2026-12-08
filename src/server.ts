@@ -6,6 +6,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 
 import { callConnectorTool, connectorCapabilities, connectorTools, CONNECTOR_TOOL_NAMES, type ConnectorCapabilities } from "./connector-tools.js";
 import { callMemoryTool, MEMORY_TOOLS, type MemoryToolConfig } from "./memory-tools.js";
+import { callRemoteWorkerTool, remoteWorkersAvailable, REMOTE_WORKER_TOOL_NAMES, REMOTE_WORKER_TOOLS } from "./remote-worker-tools.js";
 import { createSkillSession, SKILL_TOOL_NAMES } from "./skill-tools.js";
 import { VERSION } from "./version.js";
 
@@ -40,16 +41,28 @@ export const CONNECTION_INSTRUCTIONS = [
   "When the user asks about an app that connector_apps does not list, or connector_run says an app is not connected or needs a new sign-in, call connector_request_auth for it and give the user the link it returns. Never offer to connect an app an administrator has disabled.",
 ].join("\n");
 
+export const REMOTE_WORKER_INSTRUCTIONS = [
+  "If remote_worker_spawn is among your tools, you coordinate remote workers directly from this primary harness; native child threads are unnecessary.",
+  "Send only the task, explicit context and authorized attachment references. Never send credentials, assume local files are synchronized, or ask workers to delegate more workers.",
+  "Queued work is not running. Keep read cursors for reconnects and distinguish cancellation_requested from confirmed cancellation.",
+].join("\n");
+
+export type BridgeConfig = Omit<MemoryToolConfig, "token"> & { token?: string; workerToken?: string; contextDisabled?: true };
+
 export type BridgeOptions = {
   /** Whether the gateway serves this key the user's Eragon connections; the capabilities probe by default. */
   connections?: () => Promise<boolean>;
 };
 
-export function createMemoryMcpServer(config: MemoryToolConfig, options: BridgeOptions = {}): Server {
+export function createMemoryMcpServer(config: BridgeConfig, options: BridgeOptions = {}): Server {
   const sessionId = randomUUID();
-  const probe = async (): Promise<ConnectorCapabilities> => options.connections === undefined
-    ? connectorCapabilities(config)
-    : { connections: await options.connections(), connectorWrites: false };
+  const context = config.contextDisabled || config.token === undefined ? undefined : { ...config, token: config.token };
+  const probe = async (): Promise<ConnectorCapabilities> => {
+    if (context === undefined) return { connections: false, connectorWrites: false };
+    return options.connections === undefined
+      ? connectorCapabilities(context)
+      : { connections: await options.connections(), connectorWrites: false };
+  };
   // Recheck on each tool list so it reflects a withdrawn write grant.
   let probing: Promise<ConnectorCapabilities> | undefined;
   const connections = () => probing ??= probe().finally(() => { probing = undefined; });
@@ -57,27 +70,37 @@ export function createMemoryMcpServer(config: MemoryToolConfig, options: BridgeO
     { name: "eragon-context", version: VERSION },
     // listChanged: the skill session says when the server starts or stops
     // serving skills; the connector probe is asked again at each list.
-    { capabilities: { tools: { listChanged: true } }, instructions: `${MEMORY_INSTRUCTIONS}\n${CONNECTION_INSTRUCTIONS}` },
+    { capabilities: { tools: { listChanged: true } }, instructions: [...(context === undefined ? [] : [MEMORY_INSTRUCTIONS, CONNECTION_INSTRUCTIONS]), REMOTE_WORKER_INSTRUCTIONS].join("\n") },
   );
   const skills = createSkillSession(() => { server.sendToolListChanged().catch(() => undefined); });
   server.onclose = () => skills.close();
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const [connectorsServed, skillTools] = await Promise.all([connections(), skills.list(config)]);
-    return { tools: [...MEMORY_TOOLS, ...connectorTools(connectorsServed), ...skillTools] };
+    const [capabilities, skillTools, workersServed] = await Promise.all([
+      connections(),
+      context === undefined ? [] : skills.list(context),
+      remoteWorkersAvailable(config),
+    ]);
+    return { tools: [...(context === undefined ? [] : MEMORY_TOOLS), ...connectorTools(capabilities), ...skillTools, ...(workersServed ? REMOTE_WORKER_TOOLS : [])] };
   });
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args = {} } = request.params;
+    if (REMOTE_WORKER_TOOL_NAMES.has(name)) {
+      return callRemoteWorkerTool(name, args, config, extra.signal);
+    }
+    if (context === undefined) {
+      return { isError: true, content: [{ type: "text", text: "Configure an Eragon Context credential to use Context tools." }] };
+    }
     if (SKILL_TOOL_NAMES.has(name)) {
-      return skills.call(name, args, config);
+      return skills.call(name, args, context);
     }
     if (CONNECTOR_TOOL_NAMES.has(name)) {
-      return callConnectorTool(name, args, config);
+      return callConnectorTool(name, args, context);
     }
-    return callMemoryTool(name, args, config, fallbackIdempotencyKey(sessionId, extra.requestId));
+    return callMemoryTool(name, args, context, fallbackIdempotencyKey(sessionId, extra.requestId));
   });
   return server;
 }
 
-export async function runMemoryMcp(config: MemoryToolConfig): Promise<void> {
+export async function runMemoryMcp(config: BridgeConfig): Promise<void> {
   await createMemoryMcpServer(config).connect(new StdioServerTransport());
 }

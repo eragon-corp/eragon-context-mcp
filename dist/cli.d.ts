@@ -1,8 +1,10 @@
-type ConfigEnvironment = Partial<Record<"ERAGON_GATEWAY_URL" | "ANTHROPIC_BASE_URL" | "ERAGON_API_KEY" | "ERAGON_CLIENT_LINK" | "ANTHROPIC_API_KEY" | "ANTHROPIC_AUTH_TOKEN", string>>;
+type ConfigEnvironment = Partial<Record<"ERAGON_GATEWAY_URL" | "ANTHROPIC_BASE_URL" | "ERAGON_API_KEY" | "ERAGON_CLIENT_LINK" | "ERAGON_WORKER_API_KEY" | "ERAGON_CONTEXT_DISABLED" | "ANTHROPIC_API_KEY" | "ANTHROPIC_AUTH_TOKEN", string>>;
 export type ResolvedConfig = {
     ok: true;
     gatewayUrl: string;
-    token: string;
+    token?: string;
+    workerToken?: string;
+    contextDisabled?: true;
 } | {
     ok: false;
     error: string;

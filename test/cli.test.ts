@@ -106,4 +106,48 @@ describe("resolveConfig", () => {
       }),
     ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "memory-key" });
   });
+
+  it("keeps the explicit execution key separate from the Client Link and model key", () => {
+    expect(resolveConfig([], {
+      ANTHROPIC_BASE_URL: "https://s.eragon.ai/gw",
+      ANTHROPIC_AUTH_TOKEN: "model-key",
+      ERAGON_CLIENT_LINK: "context-link",
+      ERAGON_WORKER_API_KEY: " execution-key ",
+    })).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "context-link", workerToken: "execution-key" });
+  });
+
+  it("starts execution-only without lending the execution key to Context", () => {
+    expect(resolveConfig(["--url", "https://s.eragon.ai/gw"], {
+      ERAGON_WORKER_API_KEY: "execution-key",
+    })).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", workerToken: "execution-key" });
+  });
+
+  it("does not use Context or model credentials as execution fallback", () => {
+    expect(resolveConfig([], {
+      ANTHROPIC_BASE_URL: "https://s.eragon.ai/gw",
+      ANTHROPIC_AUTH_TOKEN: "model-key",
+      ERAGON_CLIENT_LINK: "context-link",
+      ERAGON_WORKER_API_KEY: " ",
+    })).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "context-link" });
+  });
+
+  it("preserves a workers-only launcher's Context opt-out despite saved Context and model keys", () => {
+    expect(resolveConfig([], {
+      ANTHROPIC_BASE_URL: "https://s.eragon.ai/gw",
+      ANTHROPIC_AUTH_TOKEN: "model-key",
+      ERAGON_API_KEY: "stale-context-key",
+      ERAGON_CLIENT_LINK: "context-link",
+      ERAGON_WORKER_API_KEY: "execution-key",
+      ERAGON_CONTEXT_DISABLED: "1",
+    })).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", workerToken: "execution-key", contextDisabled: true });
+  });
+
+  it("requires an execution key when Context is disabled instead of borrowing a Context credential", () => {
+    const resolved = resolveConfig(["--url", "https://s.eragon.ai/gw"], {
+      ERAGON_API_KEY: "context-key",
+      ERAGON_CONTEXT_DISABLED: "1",
+    });
+    expect(resolved.ok).toBe(false);
+    if (!resolved.ok) expect(resolved.error).toContain("ERAGON_WORKER_API_KEY");
+  });
 });
