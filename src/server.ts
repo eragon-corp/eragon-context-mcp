@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
 import { callConnectorTool, connectorCapabilities, connectorTools, CONNECTOR_TOOL_NAMES, type ConnectorCapabilities } from "./connector-tools.js";
+import { callFilesTool, FILES_NEED_FLUX_KEY, FILES_TOOL_NAMES, FILES_TOOLS } from "./files-tools.js";
 import { callMemoryTool, MEMORY_TOOLS, type MemoryToolConfig } from "./memory-tools.js";
 import { callRemoteWorkerTool, remoteWorkersAvailable, REMOTE_WORKER_TOOL_NAMES, REMOTE_WORKER_TOOLS } from "./remote-worker-tools.js";
 import { createSkillSession, SKILL_TOOL_NAMES } from "./skill-tools.js";
@@ -41,13 +42,24 @@ export const CONNECTION_INSTRUCTIONS = [
   "When the user asks about an app that connector_apps does not list, or connector_run says an app is not connected or needs a new sign-in, call connector_request_auth for it and give the user the link it returns. Never offer to connect an app an administrator has disabled.",
 ].join("\n");
 
+/** About Files, for a gateway key only: the gateway refuses a Client Link them. */
+export const FILES_INSTRUCTIONS = [
+  "When the work depends on the organization's own documents (runbooks, specs, policies, reports) kept in Eragon Files, find them with files_search and read a whole file with files_read, rather than asking the user to paste them.",
+].join("\n");
+
 export const REMOTE_WORKER_INSTRUCTIONS = [
   "If remote_worker_spawn is among your tools, you coordinate remote workers directly from this primary harness; native child threads are unnecessary.",
   "Send only the task, explicit context and authorized attachment references. Never send credentials, assume local files are synchronized, or ask workers to delegate more workers.",
   "Queued work is not running. Keep read cursors for reconnects and distinguish cancellation_requested from confirmed cancellation.",
 ].join("\n");
 
-export type BridgeConfig = Omit<MemoryToolConfig, "token"> & { token?: string; workerToken?: string; contextDisabled?: true };
+export type BridgeConfig = Omit<MemoryToolConfig, "token"> & {
+  token?: string;
+  workerToken?: string;
+  contextDisabled?: true;
+  /** The Context credential is a Client Link: the gateway serves it no Files. */
+  clientLink?: true;
+};
 
 export type BridgeOptions = {
   /** Whether the gateway serves this key the user's Eragon connections; the capabilities probe by default. */
@@ -57,6 +69,7 @@ export type BridgeOptions = {
 export function createMemoryMcpServer(config: BridgeConfig, options: BridgeOptions = {}): Server {
   const sessionId = randomUUID();
   const context = config.contextDisabled || config.token === undefined ? undefined : { ...config, token: config.token };
+  const files = context !== undefined && config.clientLink !== true;
   const probe = async (): Promise<ConnectorCapabilities> => {
     if (context === undefined) return { connections: false, connectorWrites: false };
     return options.connections === undefined
@@ -70,7 +83,7 @@ export function createMemoryMcpServer(config: BridgeConfig, options: BridgeOptio
     { name: "eragon-context", version: VERSION },
     // listChanged: the skill session says when the server starts or stops
     // serving skills; the connector probe is asked again at each list.
-    { capabilities: { tools: { listChanged: true } }, instructions: [...(context === undefined ? [] : [MEMORY_INSTRUCTIONS, CONNECTION_INSTRUCTIONS]), REMOTE_WORKER_INSTRUCTIONS].join("\n") },
+    { capabilities: { tools: { listChanged: true } }, instructions: [...(context === undefined ? [] : [MEMORY_INSTRUCTIONS, CONNECTION_INSTRUCTIONS]), ...(files ? [FILES_INSTRUCTIONS] : []), REMOTE_WORKER_INSTRUCTIONS].join("\n") },
   );
   const skills = createSkillSession(() => { server.sendToolListChanged().catch(() => undefined); });
   server.onclose = () => skills.close();
@@ -80,7 +93,7 @@ export function createMemoryMcpServer(config: BridgeConfig, options: BridgeOptio
       context === undefined ? [] : skills.list(context),
       remoteWorkersAvailable(config),
     ]);
-    return { tools: [...(context === undefined ? [] : MEMORY_TOOLS), ...connectorTools(capabilities), ...skillTools, ...(workersServed ? REMOTE_WORKER_TOOLS : [])] };
+    return { tools: [...(context === undefined ? [] : MEMORY_TOOLS), ...(files ? FILES_TOOLS : []), ...connectorTools(capabilities), ...skillTools, ...(workersServed ? REMOTE_WORKER_TOOLS : [])] };
   });
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args = {} } = request.params;
@@ -95,6 +108,9 @@ export function createMemoryMcpServer(config: BridgeConfig, options: BridgeOptio
     }
     if (CONNECTOR_TOOL_NAMES.has(name)) {
       return callConnectorTool(name, args, context);
+    }
+    if (FILES_TOOL_NAMES.has(name)) {
+      return files ? callFilesTool(name, args, context) : { isError: true, content: [{ type: "text", text: FILES_NEED_FLUX_KEY }] };
     }
     return callMemoryTool(name, args, context, fallbackIdempotencyKey(sessionId, extra.requestId));
   });

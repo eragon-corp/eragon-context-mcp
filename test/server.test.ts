@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 
 import { createMemoryMcpServer } from "../src/server.js";
 
-async function connected() {
+async function connected(clientLink = false) {
   // A gateway that serves neither skills nor connections: the bridge as it is with Memory alone.
   const server = createMemoryMcpServer({
     gatewayUrl: "https://s.eragon.ai/gw",
     token: "test-secret",
     fetchImpl: async () => new Response(null, { status: 404 }),
+    ...(clientLink ? { clientLink: true as const } : {}),
   }, { connections: async () => false });
   const client = new Client({ name: "test", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -33,10 +34,21 @@ describe("memory MCP server", () => {
     await client.close();
   });
 
-  it("offers exactly the three Memory tools", async () => {
+  it("offers the three Memory tools and the two Files tools to a gateway key", async () => {
     const client = await connected();
     const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(["memory_search", "memory_save", "memory_share", "files_search", "files_read"]);
+    expect(client.getInstructions()).toContain("files_search");
+    await client.close();
+  });
+
+  it("leaves Files out with a Client Link, so a file reaches only a model behind the user's Eragon", async () => {
+    const client = await connected(true);
+    const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual(["memory_search", "memory_save", "memory_share"]);
+    const refused = await client.callTool({ name: "files_search", arguments: { query: "runbook" } });
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toContain("Eragon Flux");
     await client.close();
   });
 

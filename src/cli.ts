@@ -21,7 +21,9 @@ Environment:
   ERAGON_CONTEXT_DISABLED=1  disable Memory, Skills and Connections
 
 With a Context credential, the server exposes memory_search, memory_save and
-memory_share. When the gateway serves this key the user's Eragon connections,
+memory_share. With a gateway key (not a Client Link), it also exposes
+files_search and files_read: the user's Eragon Files, which the gateway
+serves only to a key whose model calls go through it. When the gateway serves this key the user's Eragon connections,
 it also exposes connector_apps, connector_discover, connector_run (reads only)
 and connector_request_auth. With Skills read access, it also exposes
 skill_list and skill_get; proposing changes with skill_propose and
@@ -45,7 +47,7 @@ type ConfigEnvironment = Partial<
 >;
 
 export type ResolvedConfig =
-  | { ok: true; gatewayUrl: string; token?: string; workerToken?: string; contextDisabled?: true }
+  | { ok: true; gatewayUrl: string; token?: string; workerToken?: string; contextDisabled?: true; clientLink?: true }
   | { ok: false; error: string };
 
 function explicitUrl(argv: string[]): string | undefined {
@@ -89,7 +91,8 @@ export function resolveConfig(
         "ERAGON_API_KEY is not the key your model calls use, so Memory would be saved under a different key. Unset ERAGON_API_KEY, or set it to the same Gateway key.",
     };
   }
-  const token = contextDisabled ? undefined : link !== undefined && link !== "" ? link : environment.ERAGON_API_KEY ?? modelKey;
+  const usesLink = !contextDisabled && link !== undefined && link !== "";
+  const token = contextDisabled ? undefined : usesLink ? link : environment.ERAGON_API_KEY ?? modelKey;
   const workerToken = environment.ERAGON_WORKER_API_KEY?.trim();
   if (gatewayUrl === undefined || gatewayUrl.trim() === "") {
     return {
@@ -116,6 +119,7 @@ export function resolveConfig(
     ok: true,
     gatewayUrl: gatewayUrl.replace(/\/+$/, ""),
     ...(token?.trim() ? { token } : {}),
+    ...(usesLink ? { clientLink: true as const } : {}),
     ...(workerToken ? { workerToken } : {}),
     ...(contextDisabled ? { contextDisabled: true } : {}),
   };

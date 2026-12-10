@@ -416,7 +416,7 @@ describe("remote worker MCP registration", () => {
     const client = await connected({ ...g.config, token: contextToken });
     const tools = (await client.listTools()).tools.map(({ name }) => name);
     expect(tools).toEqual([
-      "memory_search", "memory_save", "memory_share",
+      "memory_search", "memory_save", "memory_share", "files_search", "files_read",
       "connector_apps", "connector_discover", "connector_run", "connector_request_auth",
       "skill_list", "skill_get", "skill_propose", "skill_revise",
       ...workerNames,
@@ -435,7 +435,7 @@ describe("remote worker MCP registration", () => {
   it("hides worker tools without an execution key and refuses direct calls without Context fallback", async () => {
     const g = gateway(() => new Response(null, { status: 404 }));
     const client = await connected({ gatewayUrl: GATEWAY, token: contextToken, fetchImpl: g.config.fetchImpl });
-    expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(["memory_search", "memory_save", "memory_share"]);
+    expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(["memory_search", "memory_save", "memory_share", "files_search", "files_read"]);
     expect((await client.callTool({ name: "remote_worker_spawn", arguments: spawn })).isError).toBe(true);
     expect(g.calls.some(({ path }) => path.startsWith("/v1/workers/"))).toBe(false);
   });
@@ -470,7 +470,7 @@ describe("remote worker MCP registration", () => {
       gatewayUrl: GATEWAY, token: contextToken, fetchImpl: g.config.fetchImpl,
       ...(configured ? { workerToken } : {}),
     });
-    expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(["memory_search", "memory_save", "memory_share"]);
+    expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(["memory_search", "memory_save", "memory_share", "files_search", "files_read"]);
     expect(g.calls.filter(({ path }) => path.startsWith("/v1/workers/"))).toHaveLength(configured ? 1 : 0);
     vi.mocked(g.config.fetchImpl).mockClear();
     const args = { ...read, ...Object.fromEntries(Array.from({ length: 12_000 }, (_, index) => [`unknown_${index}`, true])) };

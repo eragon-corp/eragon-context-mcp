@@ -5,6 +5,7 @@ export type ResolvedConfig = {
     token?: string;
     workerToken?: string;
     contextDisabled?: true;
+    clientLink?: true;
 } | {
     ok: false;
     error: string;
