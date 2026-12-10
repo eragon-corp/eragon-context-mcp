@@ -48,7 +48,7 @@ describe("memory MCP server", () => {
   it("adds the two Files tools when Eragon Flux launched the agent", async () => {
     const client = await connected(true);
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["memory_search", "memory_save", "memory_share", "files_search", "files_read"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["memory_search", "memory_save", "memory_share", "files_list", "files_search", "files_read"]);
     expect(client.getInstructions()).toContain("files_search");
     await client.close();
   });

@@ -5,14 +5,32 @@ export const FILES_SEARCH_MAX_LIMIT = 20;
 export const FILES_QUERY_MAX_CHARS = 500;
 export const FILES_READ_DEFAULT_CHARS = 20_000;
 export const FILES_READ_MAX_CHARS = 50_000;
+export const FILES_LIST_DEFAULT_LIMIT = 100;
+export const FILES_LIST_MAX_LIMIT = 200;
+const FILES_ID_MAX_CHARS = 200;
+const FILES_CURSOR_MAX_CHARS = 400;
 export const FILES_TOOLS = [
     {
-        name: "files_search",
-        description: "Search the user's Eragon Files: documents people uploaded, synced from SharePoint or OneDrive, or saved from Eragon sessions (runbooks, specs, policies, reports), in every folder and project the user can open. Returns the most relevant sections, each with its file's id, where the file lives and its link in Files. Use it before answering questions about the organization's own systems, procedures or facts, and read a whole file with files_read.",
+        name: "files_list",
+        description: "Browse the user's Eragon Files like a file system. With no folder, it shows the top: the top-level folders and the files in no folder. With a folder id, it shows that folder's path, its subfolders and its files (id, title, file name, size and link in Files), newest first, a page at a time. Only folders and files the user can open appear. Use it to find a file by where it lives, then read it with files_read or search inside a folder with files_search.",
         inputSchema: {
             type: "object",
             properties: {
-                query: { type: "string", description: "What you want to know.", maxLength: FILES_QUERY_MAX_CHARS },
+                folder: { type: "string", description: "A folder id from files_list or files_search. Leave out for the top of Files." },
+                cursor: { type: "string", description: "The cursor a previous files_list gave for the next page of files." },
+                limit: { type: "integer", minimum: 1, maximum: FILES_LIST_MAX_LIMIT, default: FILES_LIST_DEFAULT_LIMIT },
+            },
+            additionalProperties: false,
+        },
+    },
+    {
+        name: "files_search",
+        description: "Search the user's Eragon Files: documents people uploaded, synced from SharePoint or OneDrive, or saved from Eragon sessions (runbooks, specs, policies, reports), in every folder and project the user can open. Files whose name holds the query come first, then the sections whose text answers it, each with its file's id, its folder path, who can open it and its link in Files. Give a folder id to search only that folder and the folders under it. Use it before answering questions about the organization's own systems, procedures or facts, and read a whole file with files_read.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                query: { type: "string", description: "What you want to know, or part of a file's name.", maxLength: FILES_QUERY_MAX_CHARS },
+                folder: { type: "string", description: "A folder id from files_list: search only it and the folders under it." },
                 limit: { type: "integer", minimum: 1, maximum: FILES_SEARCH_MAX_LIMIT, default: FILES_SEARCH_DEFAULT_LIMIT },
             },
             required: ["query"],
@@ -21,11 +39,11 @@ export const FILES_TOOLS = [
     },
     {
         name: "files_read",
-        description: `Read one file from the user's Eragon Files by its id from files_search, a page of text at a time: up to max_chars characters (default ${FILES_READ_DEFAULT_CHARS}, at most ${FILES_READ_MAX_CHARS}) from offset. The result says where the next page starts. A file with no text (such as an image without readable text) returns none; a file too large or one whose text cannot be extracted returns an error saying to open it in Files.`,
+        description: `Read one file from the user's Eragon Files by its id from files_search or files_list, a page of text at a time: up to max_chars characters (default ${FILES_READ_DEFAULT_CHARS}, at most ${FILES_READ_MAX_CHARS}) from offset. The result says where the next page starts; call it again with that offset, as many times as you need, to read a file of any length to the end. A file with no text (such as an image without readable text) returns none; a file whose text cannot be extracted returns an error saying to open it in Files.`,
         inputSchema: {
             type: "object",
             properties: {
-                id: { type: "string", description: "The file's id, from files_search." },
+                id: { type: "string", description: "The file's id, from files_search or files_list." },
                 offset: { type: "integer", minimum: 0, default: 0, description: "The first character to read." },
                 max_chars: { type: "integer", minimum: 1, maximum: FILES_READ_MAX_CHARS, default: FILES_READ_DEFAULT_CHARS },
             },
@@ -36,11 +54,12 @@ export const FILES_TOOLS = [
 ];
 export const FILES_TOOL_NAMES = new Set(FILES_TOOLS.map((tool) => tool.name));
 /** What a call is told when Eragon Flux did not launch this agent. */
-export const FILES_NEED_FLUX_KEY = "files_search and files_read work only in an agent Eragon Flux launched (claude-flux or codex-flux), whose model calls go through Eragon.";
+export const FILES_NEED_FLUX_KEY = "files_list, files_search and files_read work only in an agent Eragon Flux launched (claude-flux or codex-flux), whose model calls go through Eragon.";
 const errorResult = (text) => ({ isError: true, content: [{ type: "text", text }] });
 const textResult = (text) => ({ content: [{ type: "text", text }] });
 const nonEmpty = (value) => typeof value === "string" && value.trim() !== "";
 const wholeIn = (value, min, max) => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
+const optionalId = (value, max) => value === undefined || (nonEmpty(value) && value.trim().length <= max);
 function gatewayError(body, status) {
     const error = body !== null && typeof body === "object" ? body.error : undefined;
     if (typeof error === "string")
@@ -56,10 +75,25 @@ function request(name, args) {
         const limit = args.limit ?? FILES_SEARCH_DEFAULT_LIMIT;
         if (!wholeIn(limit, 1, FILES_SEARCH_MAX_LIMIT))
             return `files_search limit must be a whole number from 1 to ${FILES_SEARCH_MAX_LIMIT}`;
-        return { path: "/v1/knowledge/search", body: { query: args.query.trim(), limit } };
+        if (!optionalId(args.folder, FILES_ID_MAX_CHARS))
+            return "files_search folder must be a folder id from files_list";
+        return { path: "/v1/knowledge/search", body: { query: args.query.trim(), limit, ...(args.folder === undefined ? {} : { folder: args.folder.trim() }) } };
+    }
+    if (name === "files_list") {
+        if (!optionalId(args.folder, FILES_ID_MAX_CHARS))
+            return "files_list folder must be a folder id from files_list or files_search";
+        if (!optionalId(args.cursor, FILES_CURSOR_MAX_CHARS))
+            return "files_list cursor must be the cursor a previous files_list gave";
+        const limit = args.limit ?? FILES_LIST_DEFAULT_LIMIT;
+        if (!wholeIn(limit, 1, FILES_LIST_MAX_LIMIT))
+            return `files_list limit must be a whole number from 1 to ${FILES_LIST_MAX_LIMIT}`;
+        return {
+            path: "/v1/knowledge/list",
+            body: { ...(args.folder === undefined ? {} : { folder: args.folder.trim() }), ...(args.cursor === undefined ? {} : { cursor: args.cursor }), limit },
+        };
     }
     if (!nonEmpty(args.id))
-        return "files_read needs the file's id from files_search";
+        return "files_read needs the file's id from files_search or files_list";
     const offset = args.offset ?? 0;
     if (!wholeIn(offset, 0, Number.MAX_SAFE_INTEGER))
         return "files_read offset must be a whole number, 0 or more";
@@ -72,8 +106,30 @@ function searchText(results) {
     if (results.length === 0)
         return "No matching sections in Files.";
     return results
-        .map((hit) => `[${hit.id} · ${hit.document} · section ${hit.section}${hit.where === undefined ? "" : ` · ${hit.where}`} · in Files: ${hit.link}]\n${hit.content}`)
+        .map((hit) => `[${hit.id} · ${hit.document} · section ${hit.section}${hit.folder === undefined ? "" : ` · in ${hit.folder}`}${hit.where === undefined ? "" : ` · ${hit.where}`} · in Files: ${hit.link}]\n${hit.content}`)
         .join("\n\n---\n\n");
+}
+function size(bytes) {
+    if (bytes < 1024)
+        return `${bytes} B`;
+    if (bytes < 1024 * 1024)
+        return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+function listText(listing) {
+    const lines = [listing.folder === null ? "Folder: the top of Files" : `Folder: ${listing.folder.path} (${listing.folder.id})`];
+    if (listing.folders.length === 0 && listing.files.length === 0)
+        return [...lines, "No folders or files here."].join("\n");
+    if (listing.folders.length > 0)
+        lines.push("Folders:", ...listing.folders.map((folder) => `- ${folder.id} · ${folder.name}`));
+    if (listing.files.length > 0) {
+        lines.push("Files:", ...listing.files.map((file) => `- ${file.id} · ${file.document} (${file.file}) · ${file.status === "ready" ? "" : `${file.status} · `}${size(file.sizeBytes)} · in Files: ${file.link}`));
+    }
+    if (listing.nextCursor !== undefined) {
+        const folder = listing.folder === null ? "" : `folder "${listing.folder.id}" and `;
+        lines.push("", `More files: call files_list with ${folder}cursor "${listing.nextCursor}".`);
+    }
+    return lines.join("\n");
 }
 function pageText(page) {
     const end = page.offset + page.content.length;
@@ -99,7 +155,9 @@ export async function callFilesTool(name, args, config) {
         });
         if (response.status >= 400)
             return errorResult(gatewayError(response.body, response.status));
-        return textResult(name === "files_search" ? searchText(response.body.results) : pageText(response.body));
+        if (name === "files_search")
+            return textResult(searchText(response.body.results));
+        return textResult(name === "files_list" ? listText(response.body) : pageText(response.body));
     }
     catch (error) {
         return errorResult(`Eragon Files request failed: ${error instanceof Error ? error.message : String(error)}`);

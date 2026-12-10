@@ -35,6 +35,15 @@ describe("files_search", () => {
     );
   });
 
+  it("searches inside one folder and names each hit's folder", async () => {
+    const { sent, config } = gateway(200, { results: [{ ...hit, folder: "SRE / Runbooks" }] });
+    const result = await callFilesTool("files_search", { query: "restart", folder: "kfold_sre" }, config);
+    expect(JSON.parse(String(sent[0]?.init.body))).toEqual({ query: "restart", limit: 6, folder: "kfold_sre" });
+    expect(text(result)).toBe(
+      "[doc_1 · SRE runbook · section 2 · in SRE / Runbooks · Team SRE · in Files: https://ryt.eragon.example/knowledge?document=doc_1]\nRestart the pod.",
+    );
+  });
+
   it("says so when nothing matches", async () => {
     const { config } = gateway(200, { results: [] });
     expect(text(await callFilesTool("files_search", { query: "x", limit: 3 }, config))).toBe("No matching sections in Files.");
@@ -100,9 +109,54 @@ describe("files_read", () => {
   });
 });
 
+describe("files_list", () => {
+  const page = {
+    folder: { id: "kfold_sre", path: "SRE" },
+    folders: [{ id: "kfold_runbooks", name: "Runbooks" }],
+    files: [{ id: "doc_1", document: "SRE runbook", file: "runbook.md", status: "ready", sizeBytes: 2048, link: "https://ryt.eragon.example/knowledge?document=doc_1" }],
+    nextCursor: "abc",
+  };
+
+  it("lists a folder's subfolders and files, and how to get the next page", async () => {
+    const { sent, config } = gateway(200, page);
+    const result = await callFilesTool("files_list", { folder: "kfold_sre" }, config);
+    expect(sent[0]?.url).toBe("https://ryt.eragon.example/gw/v1/knowledge/list");
+    expect(JSON.parse(String(sent[0]?.init.body))).toEqual({ folder: "kfold_sre", limit: 100 });
+    expect(text(result)).toBe([
+      "Folder: SRE (kfold_sre)",
+      "Folders:",
+      "- kfold_runbooks · Runbooks",
+      "Files:",
+      "- doc_1 · SRE runbook (runbook.md) · 2 KB · in Files: https://ryt.eragon.example/knowledge?document=doc_1",
+      "",
+      'More files: call files_list with folder "kfold_sre" and cursor "abc".',
+    ].join("\n"));
+  });
+
+  it("lists the top of Files with no folder, and says when a folder is empty", async () => {
+    const top = gateway(200, { folder: null, folders: [], files: [] });
+    const result = await callFilesTool("files_list", {}, top.config);
+    expect(JSON.parse(String(top.sent[0]?.init.body))).toEqual({ limit: 100 });
+    expect(text(result)).toBe("Folder: the top of Files\nNo folders or files here.");
+  });
+
+  it("names a file that is not ready yet", async () => {
+    const { config } = gateway(200, { folder: null, folders: [], files: [{ ...page.files[0], status: "processing" }] });
+    expect(text(await callFilesTool("files_list", {}, config))).toContain("· processing ·");
+  });
+
+  it.each([{ folder: "" }, { cursor: "" }, { limit: 0 }, { limit: 201 }])("refuses %j before calling the gateway", async (args) => {
+    const { sent, config } = gateway(200, page);
+    expect((await callFilesTool("files_list", args, config)).isError).toBe(true);
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("the Files tools' schemas", () => {
   it("match what the gateway takes", () => {
-    const [search, read] = FILES_TOOLS;
+    const [list, search, read] = FILES_TOOLS;
+    expect(list?.name).toBe("files_list");
+    expect(list?.inputSchema).toMatchObject({ properties: { limit: { minimum: 1, maximum: 200, default: 100 } } });
     expect(search?.name).toBe("files_search");
     expect(search?.inputSchema).toMatchObject({ required: ["query"], properties: { limit: { minimum: 1, maximum: 20, default: 6 } } });
     expect(read?.name).toBe("files_read");

@@ -24,8 +24,8 @@ Environment:
 
 With a Context credential, the server exposes memory_search, memory_save and
 memory_share. Started by Eragon Flux's launcher (ERAGON_FLUX_LAUNCH=1), it
-also exposes files_search and files_read: the user's Eragon Files, which the
-gateway serves only to an Eragon Flux key. When the gateway serves this key the user's Eragon connections,
+also exposes files_list, files_search and files_read: the user's Eragon Files,
+which the gateway serves only to an Eragon Flux key. When the gateway serves this key the user's Eragon connections,
 it also exposes connector_apps, connector_discover, connector_run (reads only)
 and connector_request_auth. With Skills read access, it also exposes
 skill_list and skill_get; proposing changes with skill_propose and

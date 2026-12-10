@@ -35,7 +35,7 @@ export const CONNECTION_INSTRUCTIONS = [
 ].join("\n");
 /** About Files, only when Eragon Flux launched the agent. */
 export const FILES_INSTRUCTIONS = [
-    "When the work depends on the organization's own documents (runbooks, specs, policies, reports) kept in Eragon Files, find them with files_search and read a whole file with files_read, rather than asking the user to paste them.",
+    "When the work depends on the organization's own documents (runbooks, specs, policies, reports) kept in Eragon Files, find them yourself rather than asking the user to paste them: browse folders with files_list, search by name or content (in one folder if you know it) with files_search, and read a file to the end with files_read, page after page.",
 ].join("\n");
 export const REMOTE_WORKER_INSTRUCTIONS = [
     "If remote_worker_spawn is among your tools, you coordinate remote workers directly from this primary harness; native child threads are unnecessary.",

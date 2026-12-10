@@ -31,11 +31,14 @@ it lists the Memory tools alone.
 When Eragon Flux's launcher starts the bridge (`claude-flux`, `codex-flux`),
 it also exposes the key owner's Eragon Files:
 
-- `files_search` searches the files the owner can open, in every folder and
-  project, and returns the best sections with each file's id, where it lives
-  and its link in Files.
+- `files_list` browses Files like a file system: the top, or one folder's
+  path, subfolders and files, a page at a time.
+- `files_search` searches the files the owner can open by name and by text,
+  in every folder and project or inside one folder and the folders under it,
+  and returns each hit's file id, folder path, who can open it and its link.
 - `files_read` reads one file by id, a page of text at a time (20,000
-  characters by default, at most 50,000), and says where the next page starts.
+  characters by default, at most 50,000), and says where the next page starts,
+  so an agent can read a file of any length to the end.
 
 The Gateway serves Files only to an Eragon Flux key and refuses a Client
 Link, and Flux's launcher sends them with that key. A bridge a plain client
