@@ -1,5 +1,6 @@
-export declare const AGENTS: readonly ["claude-code", "codex", "pi", "opencode"];
+export declare const AGENTS: readonly ["claude-code", "codex", "pi", "opencode", "gemini-cli", "copilot", "cursor", "cline", "roo-code", "kilo-code", "kimi-code", "continue"];
 export type Agent = (typeof AGENTS)[number];
+type JsonObject = Record<string, unknown>;
 /**
  * Codex's config.toml with exactly one `[mcp_servers.eragon]` table.
  *
@@ -25,7 +26,15 @@ export declare function piModelsConfig(current: string | undefined, gatewayUrl: 
  * person's direct Anthropic setup keeps working.
  */
 export declare function opencodeConfig(current: string | undefined, gatewayUrl: string, model: string | undefined): string;
+/**
+ * A harness's MCP file with the bridge under `servers`, keeping every other
+ * server and setting. A `servers` value that is not an object is refused
+ * rather than replaced: it is the person's, in a shape this does not know.
+ */
+export declare function mcpFileConfig(current: string | undefined, file: string, servers: string, entry: JsonObject): string;
 export type InstallEnvironment = Record<string, string | undefined>;
+/** VS Code's user folder, where an extension's global storage lives. */
+export declare function vscodeUserDir(home: string, env: InstallEnvironment, platform?: NodeJS.Platform): string;
 export type InstallReport = {
     agent: Agent;
     /** Files written, or that a dry run would write. */
@@ -47,4 +56,5 @@ export declare function install(options: {
     env: InstallEnvironment;
     dryRun: boolean;
 }): Promise<InstallReport[]>;
+export {};
 //# sourceMappingURL=install.d.ts.map
