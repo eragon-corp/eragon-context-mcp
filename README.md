@@ -37,7 +37,7 @@ it also exposes the key owner's Eragon Files:
   in every folder and project or inside one folder and the folders under it,
   and returns each hit's file id, folder path, who can open it and its link.
 - `files_read` reads one file by id, a page of text at a time (20,000
-  characters by default, at most 50,000), and says where the next page starts,
+  characters at most), and says where the next page starts,
   so an agent can read a file of any length to the end.
 
 The Gateway serves Files only to an Eragon Flux key and refuses a Client

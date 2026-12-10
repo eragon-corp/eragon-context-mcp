@@ -89,13 +89,13 @@ describe("files_read", () => {
 
   it("asks for the page it is given, and ends without a next page on the last one", async () => {
     const { sent, config } = gateway(200, { ...page, content: "The end.", offset: 22, totalChars: 30, nextOffset: undefined });
-    const result = await callFilesTool("files_read", { id: "doc_1", offset: 22, max_chars: 50_000 }, config);
-    expect(JSON.parse(String(sent[0]?.init.body))).toEqual({ id: "doc_1", offset: 22, maxChars: 50_000 });
+    const result = await callFilesTool("files_read", { id: "doc_1", offset: 22, max_chars: 20_000 }, config);
+    expect(JSON.parse(String(sent[0]?.init.body))).toEqual({ id: "doc_1", offset: 22, maxChars: 20_000 });
     expect(text(result)).toContain("Characters 22 to 30 of 30.\n\nThe end.");
     expect(text(result)).not.toContain("More of this file");
   });
 
-  it.each([{}, { id: "" }, { id: "doc_1", offset: -1 }, { id: "doc_1", max_chars: 0 }, { id: "doc_1", max_chars: 50_001 }])(
+  it.each([{}, { id: "" }, { id: "doc_1", offset: -1 }, { id: "doc_1", max_chars: 0 }, { id: "doc_1", max_chars: 20_001 }])(
     "refuses %j before calling the gateway",
     async (args) => {
       const { sent, config } = gateway(200, page);
@@ -165,7 +165,7 @@ describe("the Files tools' schemas", () => {
     expect(read?.name).toBe("files_read");
     expect(read?.inputSchema).toMatchObject({
       required: ["id"],
-      properties: { offset: { minimum: 0, default: 0 }, max_chars: { minimum: 1, maximum: 50_000, default: 20_000 } },
+      properties: { offset: { minimum: 0, default: 0 }, max_chars: { minimum: 1, maximum: 20_000, default: 20_000 } },
     });
   });
 });

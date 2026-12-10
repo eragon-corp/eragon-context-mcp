@@ -5,7 +5,7 @@ export declare const FILES_SEARCH_DEFAULT_LIMIT = 6;
 export declare const FILES_SEARCH_MAX_LIMIT = 20;
 export declare const FILES_QUERY_MAX_CHARS = 500;
 export declare const FILES_READ_DEFAULT_CHARS = 20000;
-export declare const FILES_READ_MAX_CHARS = 50000;
+export declare const FILES_READ_MAX_CHARS = 20000;
 export declare const FILES_LIST_DEFAULT_LIMIT = 100;
 export declare const FILES_LIST_MAX_LIMIT = 200;
 export declare const FILES_TOOLS: Tool[];
