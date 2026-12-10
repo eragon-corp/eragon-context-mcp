@@ -36,11 +36,14 @@ describe("files_search", () => {
   });
 
   it("searches inside one folder and names each hit's folder", async () => {
-    const { sent, config } = gateway(200, { results: [{ ...hit, folder: "SRE / Runbooks" }] });
+    const { sent, config } = gateway(200, { results: [{ ...hit, folder: "SRE / Runbooks", folderId: "kfold_runbooks" }, { ...hit, id: "doc_3", content: "" }] });
     const result = await callFilesTool("files_search", { query: "restart", folder: "kfold_sre" }, config);
     expect(JSON.parse(String(sent[0]?.init.body))).toEqual({ query: "restart", limit: 6, folder: "kfold_sre" });
     expect(text(result)).toBe(
-      "[doc_1 · SRE runbook · section 2 · in SRE / Runbooks · Team SRE · in Files: https://ryt.eragon.example/knowledge?document=doc_1]\nRestart the pod.",
+      "[doc_1 · SRE runbook · section 2 · in SRE / Runbooks (folder kfold_runbooks) · Team SRE · in Files: https://ryt.eragon.example/knowledge?document=doc_1]\nRestart the pod." +
+      "\n\n---\n\n" +
+      "[doc_3 · SRE runbook · section 2 · Team SRE · in Files: https://ryt.eragon.example/knowledge?document=doc_1]\n" +
+      "(Its name matched, but it has no searchable text yet. Read it with files_read, or open it in Files.)",
     );
   });
 

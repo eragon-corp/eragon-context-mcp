@@ -16,7 +16,7 @@ export const FILES_TOOLS = [
         inputSchema: {
             type: "object",
             properties: {
-                folder: { type: "string", description: "A folder id from files_list or files_search. Leave out for the top of Files." },
+                folder: { type: "string", description: "A folder id from files_list, or one a files_search hit names. Leave out for the top of Files." },
                 cursor: { type: "string", description: "The cursor a previous files_list gave for the next page of files." },
                 limit: { type: "integer", minimum: 1, maximum: FILES_LIST_MAX_LIMIT, default: FILES_LIST_DEFAULT_LIMIT },
             },
@@ -25,7 +25,7 @@ export const FILES_TOOLS = [
     },
     {
         name: "files_search",
-        description: "Search the user's Eragon Files: documents people uploaded, synced from SharePoint or OneDrive, or saved from Eragon sessions (runbooks, specs, policies, reports), in every folder and project the user can open. Files whose name holds the query come first, then the sections whose text answers it, each with its file's id, its folder path, who can open it and its link in Files. Give a folder id to search only that folder and the folders under it. Use it before answering questions about the organization's own systems, procedures or facts, and read a whole file with files_read.",
+        description: "Search the user's Eragon Files: documents people uploaded, synced from SharePoint or OneDrive, or saved from Eragon sessions (runbooks, specs, policies, reports), in every folder and project the user can open. Files whose name holds the query come first, then the sections whose text answers it, each with its file's id, its folder path and folder id, who can open it and its link in Files; at most limit results in all. Give a folder id to search only that folder and the folders under it. Use it before answering questions about the organization's own systems, procedures or facts, and read a whole file with files_read.",
         inputSchema: {
             type: "object",
             properties: {
@@ -102,11 +102,16 @@ function request(name, args) {
         return `files_read max_chars must be a whole number from 1 to ${FILES_READ_MAX_CHARS}`;
     return { path: "/v1/knowledge/read", body: { id: args.id.trim(), offset, maxChars } };
 }
+const NO_SEARCHABLE_TEXT = "(Its name matched, but it has no searchable text yet. Read it with files_read, or open it in Files.)";
 function searchText(results) {
     if (results.length === 0)
         return "No matching sections in Files.";
     return results
-        .map((hit) => `[${hit.id} · ${hit.document} · section ${hit.section}${hit.folder === undefined ? "" : ` · in ${hit.folder}`}${hit.where === undefined ? "" : ` · ${hit.where}`} · in Files: ${hit.link}]\n${hit.content}`)
+        .map((hit) => {
+        const folder = hit.folder === undefined ? "" : ` · in ${hit.folder}${hit.folderId === undefined ? "" : ` (folder ${hit.folderId})`}`;
+        const text = hit.content === "" ? NO_SEARCHABLE_TEXT : hit.content;
+        return `[${hit.id} · ${hit.document} · section ${hit.section}${folder}${hit.where === undefined ? "" : ` · ${hit.where}`} · in Files: ${hit.link}]\n${text}`;
+    })
         .join("\n\n---\n\n");
 }
 function size(bytes) {
