@@ -4,7 +4,7 @@ export const FILES_SEARCH_DEFAULT_LIMIT = 6;
 export const FILES_SEARCH_MAX_LIMIT = 20;
 export const FILES_QUERY_MAX_CHARS = 500;
 export const FILES_READ_DEFAULT_CHARS = 20_000;
-export const FILES_READ_MAX_CHARS = 50_000;
+export const FILES_READ_MAX_CHARS = 20_000;
 export const FILES_LIST_DEFAULT_LIMIT = 100;
 export const FILES_LIST_MAX_LIMIT = 200;
 const FILES_ID_MAX_CHARS = 200;
@@ -39,7 +39,7 @@ export const FILES_TOOLS = [
     },
     {
         name: "files_read",
-        description: `Read one file from the user's Eragon Files by its id from files_search or files_list, a page of text at a time: up to max_chars characters (default ${FILES_READ_DEFAULT_CHARS}, at most ${FILES_READ_MAX_CHARS}) from offset. The result says where the next page starts; call it again with that offset, as many times as you need, to read a file of any length to the end. A file with no text (such as an image without readable text) returns none; a file whose text cannot be extracted returns an error saying to open it in Files.`,
+        description: `Read one file from the user's Eragon Files by its id from files_search or files_list, a page of text at a time: up to max_chars characters (at most ${FILES_READ_MAX_CHARS}) from offset. The result says where the next page starts; call it again with that offset, as many times as you need, to read a file of any length to the end. A file with no text (such as an image without readable text) returns none; a file whose text cannot be extracted returns an error saying to open it in Files.`,
         inputSchema: {
             type: "object",
             properties: {
