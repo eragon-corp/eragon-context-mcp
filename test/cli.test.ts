@@ -73,6 +73,15 @@ describe("resolveConfig", () => {
     ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "one-key" });
   });
 
+  it("marks a bridge Eragon Flux's launcher started, and only that one", () => {
+    expect(resolveConfig(["--url", "https://s.eragon.ai/gw"], { ERAGON_API_KEY: "esk_flux", ERAGON_FLUX_LAUNCH: "1" }))
+      .toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "esk_flux", fluxLaunch: true });
+    for (const value of [undefined, "", "0", "true"]) {
+      expect(resolveConfig(["--url", "https://s.eragon.ai/gw"], { ERAGON_API_KEY: "esk_flux", ...(value === undefined ? {} : { ERAGON_FLUX_LAUNCH: value }) }))
+        .toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "esk_flux" });
+    }
+  });
+
   it("uses a Client Link as its own key, whatever model key the agent runs with (ERA-5056)", () => {
     expect(
       resolveConfig([], {

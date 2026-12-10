@@ -28,11 +28,28 @@ capabilities say `connections: true`), the bridge also exposes:
 Otherwise, for example against an older Gateway or a key without the grant,
 it lists the Memory tools alone.
 
+When Eragon Flux's launcher starts the bridge (`claude-flux`, `codex-flux`),
+it also exposes the key owner's Eragon Files:
+
+- `files_list` browses Files like a file system: the top, or one folder's
+  path, subfolders and files, a page at a time.
+- `files_search` searches the files the owner can open by name and by text,
+  in every folder and project or inside one folder and the folders under it,
+  and returns each hit's file id, folder path, who can open it and its link.
+- `files_read` reads one file by id, a page of text at a time (20,000
+  characters by default, at most 50,000), and says where the next page starts,
+  so an agent can read a file of any length to the end.
+
+The Gateway serves Files only to an Eragon Flux key and refuses a Client
+Link, and Flux's launcher sends them with that key. A bridge a plain client
+starts does not list them, so files go to the models behind the owner's
+Eragon, not to one the client picked.
+
 The agent needs no memory instructions in CLAUDE.md or AGENTS.md. The bridge
 tells it when to search and save as it connects, and the Gateway adds the same
 guidance to every model call.
 
-It cannot write Team, Organization, Knowledge, or Project data. A memory reaches
+It cannot write Team, Organization, Files, or Project data. A memory reaches
 a team or the workspace only when the key owner approves a share in Eragon. It never stores
 the Gateway key in MCP configuration; the child process reads the key already
 present in the coding agent's environment.

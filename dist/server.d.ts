@@ -13,11 +13,15 @@ export declare const MEMORY_INSTRUCTIONS: string;
  * has answered, so it is conditional on the tools being listed.
  */
 export declare const CONNECTION_INSTRUCTIONS: string;
+/** About Files, only when Eragon Flux launched the agent. */
+export declare const FILES_INSTRUCTIONS: string;
 export declare const REMOTE_WORKER_INSTRUCTIONS: string;
 export type BridgeConfig = Omit<MemoryToolConfig, "token"> & {
     token?: string;
     workerToken?: string;
     contextDisabled?: true;
+    /** Eragon Flux's launcher started this bridge, so the agent's model calls go through Eragon: Files are listed. */
+    fluxLaunch?: true;
 };
 export type BridgeOptions = {
     /** Whether the gateway serves this key the user's Eragon connections; the capabilities probe by default. */

@@ -3,6 +3,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { callConnectorTool, connectorCapabilities, connectorTools, CONNECTOR_TOOL_NAMES } from "./connector-tools.js";
+import { callFilesTool, FILES_NEED_FLUX_KEY, FILES_TOOL_NAMES, FILES_TOOLS } from "./files-tools.js";
 import { callMemoryTool, MEMORY_TOOLS } from "./memory-tools.js";
 import { callRemoteWorkerTool, remoteWorkersAvailable, REMOTE_WORKER_TOOL_NAMES, REMOTE_WORKER_TOOLS } from "./remote-worker-tools.js";
 import { createSkillSession, SKILL_TOOL_NAMES } from "./skill-tools.js";
@@ -32,6 +33,10 @@ export const CONNECTION_INSTRUCTIONS = [
     "If connector_run advertises reviewed writes, use only the reviewedWrites IDs returned by connector_discover. Otherwise the connection tools are read-only; ask the user to do the write.",
     "When the user asks about an app that connector_apps does not list, or connector_run says an app is not connected or needs a new sign-in, call connector_request_auth for it and give the user the link it returns. Never offer to connect an app an administrator has disabled.",
 ].join("\n");
+/** About Files, only when Eragon Flux launched the agent. */
+export const FILES_INSTRUCTIONS = [
+    "When the work depends on the organization's own documents (runbooks, specs, policies, reports) kept in Eragon Files, find them yourself rather than asking the user to paste them: browse folders with files_list, search by name or content (in one folder if you know it) with files_search, and read a file to the end with files_read, page after page.",
+].join("\n");
 export const REMOTE_WORKER_INSTRUCTIONS = [
     "If remote_worker_spawn is among your tools, you coordinate remote workers directly from this primary harness; native child threads are unnecessary.",
     "Send only the task, explicit context and authorized attachment references. Never send credentials, assume local files are synchronized, or ask workers to delegate more workers.",
@@ -40,6 +45,7 @@ export const REMOTE_WORKER_INSTRUCTIONS = [
 export function createMemoryMcpServer(config, options = {}) {
     const sessionId = randomUUID();
     const context = config.contextDisabled || config.token === undefined ? undefined : { ...config, token: config.token };
+    const files = context !== undefined && config.fluxLaunch === true;
     const probe = async () => {
         if (context === undefined)
             return { connections: false, connectorWrites: false };
@@ -53,7 +59,7 @@ export function createMemoryMcpServer(config, options = {}) {
     const server = new Server({ name: "eragon-context", version: VERSION }, 
     // listChanged: the skill session says when the server starts or stops
     // serving skills; the connector probe is asked again at each list.
-    { capabilities: { tools: { listChanged: true } }, instructions: [...(context === undefined ? [] : [MEMORY_INSTRUCTIONS, CONNECTION_INSTRUCTIONS]), REMOTE_WORKER_INSTRUCTIONS].join("\n") });
+    { capabilities: { tools: { listChanged: true } }, instructions: [...(context === undefined ? [] : [MEMORY_INSTRUCTIONS, CONNECTION_INSTRUCTIONS]), ...(files ? [FILES_INSTRUCTIONS] : []), REMOTE_WORKER_INSTRUCTIONS].join("\n") });
     const skills = createSkillSession(() => { server.sendToolListChanged().catch(() => undefined); });
     server.onclose = () => skills.close();
     server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -62,7 +68,7 @@ export function createMemoryMcpServer(config, options = {}) {
             context === undefined ? [] : skills.list(context),
             remoteWorkersAvailable(config),
         ]);
-        return { tools: [...(context === undefined ? [] : MEMORY_TOOLS), ...connectorTools(capabilities), ...skillTools, ...(workersServed ? REMOTE_WORKER_TOOLS : [])] };
+        return { tools: [...(context === undefined ? [] : MEMORY_TOOLS), ...(files ? FILES_TOOLS : []), ...connectorTools(capabilities), ...skillTools, ...(workersServed ? REMOTE_WORKER_TOOLS : [])] };
     });
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         const { name, arguments: args = {} } = request.params;
@@ -77,6 +83,9 @@ export function createMemoryMcpServer(config, options = {}) {
         }
         if (CONNECTOR_TOOL_NAMES.has(name)) {
             return callConnectorTool(name, args, context);
+        }
+        if (FILES_TOOL_NAMES.has(name)) {
+            return files ? callFilesTool(name, args, context) : { isError: true, content: [{ type: "text", text: FILES_NEED_FLUX_KEY }] };
         }
         return callMemoryTool(name, args, context, fallbackIdempotencyKey(sessionId, extra.requestId));
     });
