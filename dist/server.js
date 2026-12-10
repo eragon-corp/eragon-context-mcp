@@ -33,7 +33,7 @@ export const CONNECTION_INSTRUCTIONS = [
     "If connector_run advertises reviewed writes, use only the reviewedWrites IDs returned by connector_discover. Otherwise the connection tools are read-only; ask the user to do the write.",
     "When the user asks about an app that connector_apps does not list, or connector_run says an app is not connected or needs a new sign-in, call connector_request_auth for it and give the user the link it returns. Never offer to connect an app an administrator has disabled.",
 ].join("\n");
-/** About Files, for a gateway key only: the gateway refuses a Client Link them. */
+/** About Files, only when Eragon Flux launched the agent. */
 export const FILES_INSTRUCTIONS = [
     "When the work depends on the organization's own documents (runbooks, specs, policies, reports) kept in Eragon Files, find them with files_search and read a whole file with files_read, rather than asking the user to paste them.",
 ].join("\n");
@@ -45,7 +45,7 @@ export const REMOTE_WORKER_INSTRUCTIONS = [
 export function createMemoryMcpServer(config, options = {}) {
     const sessionId = randomUUID();
     const context = config.contextDisabled || config.token === undefined ? undefined : { ...config, token: config.token };
-    const files = context !== undefined && config.clientLink !== true;
+    const files = context !== undefined && config.fluxLaunch === true;
     const probe = async () => {
         if (context === undefined)
             return { connections: false, connectorWrites: false };

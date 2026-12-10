@@ -31,11 +31,11 @@ describe("the user's Eragon connections", () => {
   it("are listed only when the gateway serves them; otherwise the bridge is Memory alone", async () => {
     const on = await connected(true);
     expect((await on.listTools()).tools.map((t) => t.name)).toEqual([
-      "memory_search", "memory_save", "memory_share", "files_search", "files_read", "connector_apps", "connector_discover", "connector_run", "connector_request_auth",
+      "memory_search", "memory_save", "memory_share", "connector_apps", "connector_discover", "connector_run", "connector_request_auth",
     ]);
     await on.close();
     const off = await connected(false);
-    expect((await off.listTools()).tools.map((t) => t.name)).toEqual(["memory_search", "memory_save", "memory_share", "files_search", "files_read"]);
+    expect((await off.listTools()).tools.map((t) => t.name)).toEqual(["memory_search", "memory_save", "memory_share"]);
     await off.close();
   });
 

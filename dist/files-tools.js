@@ -21,7 +21,7 @@ export const FILES_TOOLS = [
     },
     {
         name: "files_read",
-        description: `Read one file from the user's Eragon Files by its id from files_search, a page of text at a time: up to max_chars characters (default ${FILES_READ_DEFAULT_CHARS}, at most ${FILES_READ_MAX_CHARS}) from offset. The result says where the next page starts. A file Eragon holds no text for returns none.`,
+        description: `Read one file from the user's Eragon Files by its id from files_search, a page of text at a time: up to max_chars characters (default ${FILES_READ_DEFAULT_CHARS}, at most ${FILES_READ_MAX_CHARS}) from offset. The result says where the next page starts. A file with no text (such as an image without readable text) returns none; a file too large or one whose text cannot be extracted returns an error saying to open it in Files.`,
         inputSchema: {
             type: "object",
             properties: {
@@ -35,8 +35,8 @@ export const FILES_TOOLS = [
     },
 ];
 export const FILES_TOOL_NAMES = new Set(FILES_TOOLS.map((tool) => tool.name));
-/** What a call is told when the bridge runs on a Client Link: the gateway refuses it Files. */
-export const FILES_NEED_FLUX_KEY = "files_search and files_read work only with an Eragon Flux gateway key, not a Client Link, so files reach only a model behind the user's Eragon.";
+/** What a call is told when Eragon Flux did not launch this agent. */
+export const FILES_NEED_FLUX_KEY = "files_search and files_read work only in an agent Eragon Flux launched (claude-flux or codex-flux), whose model calls go through Eragon.";
 const errorResult = (text) => ({ isError: true, content: [{ type: "text", text }] });
 const textResult = (text) => ({ content: [{ type: "text", text }] });
 const nonEmpty = (value) => typeof value === "string" && value.trim() !== "";

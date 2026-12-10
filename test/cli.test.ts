@@ -73,6 +73,15 @@ describe("resolveConfig", () => {
     ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "one-key" });
   });
 
+  it("marks a bridge Eragon Flux's launcher started, and only that one", () => {
+    expect(resolveConfig(["--url", "https://s.eragon.ai/gw"], { ERAGON_API_KEY: "esk_flux", ERAGON_FLUX_LAUNCH: "1" }))
+      .toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "esk_flux", fluxLaunch: true });
+    for (const value of [undefined, "", "0", "true"]) {
+      expect(resolveConfig(["--url", "https://s.eragon.ai/gw"], { ERAGON_API_KEY: "esk_flux", ...(value === undefined ? {} : { ERAGON_FLUX_LAUNCH: value }) }))
+        .toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "esk_flux" });
+    }
+  });
+
   it("uses a Client Link as its own key, whatever model key the agent runs with (ERA-5056)", () => {
     expect(
       resolveConfig([], {
@@ -81,11 +90,11 @@ describe("resolveConfig", () => {
         ERAGON_API_KEY: "some-other-key",
         ERAGON_CLIENT_LINK: "  client-link  ",
       }),
-    ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "client-link", clientLink: true });
+    ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "client-link" });
     // Without Flux: a Claude.ai login sets no model key at all.
     expect(
       resolveConfig(["--url", "https://s.eragon.ai/gw"], { ERAGON_CLIENT_LINK: "client-link" }),
-    ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "client-link", clientLink: true });
+    ).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "client-link" });
   });
 
   it("an empty ERAGON_CLIENT_LINK is not a link: the keys are compared as before", () => {
@@ -113,7 +122,7 @@ describe("resolveConfig", () => {
       ANTHROPIC_AUTH_TOKEN: "model-key",
       ERAGON_CLIENT_LINK: "context-link",
       ERAGON_WORKER_API_KEY: " execution-key ",
-    })).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "context-link", clientLink: true, workerToken: "execution-key" });
+    })).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "context-link", workerToken: "execution-key" });
   });
 
   it("starts execution-only without lending the execution key to Context", () => {
@@ -128,7 +137,7 @@ describe("resolveConfig", () => {
       ANTHROPIC_AUTH_TOKEN: "model-key",
       ERAGON_CLIENT_LINK: "context-link",
       ERAGON_WORKER_API_KEY: " ",
-    })).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "context-link", clientLink: true });
+    })).toEqual({ ok: true, gatewayUrl: "https://s.eragon.ai/gw", token: "context-link" });
   });
 
   it("preserves a workers-only launcher's Context opt-out despite saved Context and model keys", () => {

@@ -8,7 +8,7 @@ export declare const FILES_READ_DEFAULT_CHARS = 20000;
 export declare const FILES_READ_MAX_CHARS = 50000;
 export declare const FILES_TOOLS: Tool[];
 export declare const FILES_TOOL_NAMES: ReadonlySet<string>;
-/** What a call is told when the bridge runs on a Client Link: the gateway refuses it Files. */
-export declare const FILES_NEED_FLUX_KEY = "files_search and files_read work only with an Eragon Flux gateway key, not a Client Link, so files reach only a model behind the user's Eragon.";
+/** What a call is told when Eragon Flux did not launch this agent. */
+export declare const FILES_NEED_FLUX_KEY = "files_search and files_read work only in an agent Eragon Flux launched (claude-flux or codex-flux), whose model calls go through Eragon.";
 export declare function callFilesTool(name: string, args: Record<string, unknown>, config: MemoryToolConfig): Promise<CallToolResult>;
 //# sourceMappingURL=files-tools.d.ts.map

@@ -12,9 +12,9 @@ import { createMemoryMcpServer } from "../src/server.js";
 import { probeSkills } from "../src/skill-tools.js";
 
 const token = "test-flux-key";
-const contextTools = ["memory_search", "memory_save", "memory_share", "files_search", "files_read"];
+const memoryTools = ["memory_search", "memory_save", "memory_share"];
 const skillTools = ["skill_list", "skill_get", "skill_propose", "skill_revise"];
-const allTools = [...contextTools, ...skillTools];
+const allTools = [...memoryTools, ...skillTools];
 const unknownRoute = {
   type: "error", error: { type: "not_found_error", message: "unknown gateway path" }, request_id: "req_skills",
 };
@@ -265,7 +265,7 @@ describe("Flux Skills MCP contract", () => {
     for (const skills of ["flag off", "old server"] as const) {
       const gw = await gateway({ skills });
       const client = await connect(gw);
-      expect(await toolNames(client)).toEqual(contextTools);
+      expect(await toolNames(client)).toEqual(memoryTools);
       expect(await client.callTool({ name: "memory_search", arguments: { query: "release" } })).toMatchObject({
         content: [{ type: "text", text: expect.stringContaining("mem_1") }],
       });
@@ -287,7 +287,7 @@ describe("Flux Skills MCP contract", () => {
   it.each(["no grant", "issued key", "console key"] as const)("hides and skips Skills on an unknown-route 404 for %s", async (skills) => {
     const gw = await gateway({ skills });
     const client = await connect(gw);
-    expect(await toolNames(client)).toEqual(contextTools);
+    expect(await toolNames(client)).toEqual(memoryTools);
     expect(await client.callTool({ name: "skill_list" })).toEqual(skillsUnavailable);
     expect(await client.callTool({ name: "skill_propose", arguments: proposal })).toEqual(skillsUnavailable);
     expect(gw.requests).toEqual([{ method: "GET", url: "/gw/v1/skills", body: undefined }]);
@@ -297,7 +297,7 @@ describe("Flux Skills MCP contract", () => {
     const gw = await gateway();
     const client = await connect(gw, true);
     expect(await toolNames(client)).toEqual([
-      ...contextTools, "connector_apps", "connector_discover", "connector_run", "connector_request_auth", ...skillTools,
+      ...memoryTools, "connector_apps", "connector_discover", "connector_run", "connector_request_auth", ...skillTools,
     ]);
     expect(await client.callTool({ name: "skill_list" })).toMatchObject({ content: [{ type: "text", text: expect.stringContaining(skill.name) }] });
     await client.callTool({ name: "connector_apps" });
@@ -310,7 +310,7 @@ describe("Flux Skills MCP contract", () => {
   it("keeps the normal Memory listing and context refusal for a personal key without the Skills read grant", async () => {
     const gw = await gateway({ skills: "no grant" });
     const client = await connect(gw);
-    expect(await toolNames(client)).toEqual(contextTools);
+    expect(await toolNames(client)).toEqual(memoryTools);
     expect(await client.callTool({ name: "memory_search", arguments: { query: "release" } })).toEqual(
       toolError("this gateway key cannot read Eragon context"),
     );
@@ -327,7 +327,7 @@ describe("Flux Skills MCP contract", () => {
       ...gw,
       fetchImpl: (url, init) => malformed ? Promise.resolve(Response.json({ status: "ok" })) : fetch(url, init),
     });
-    expect(await toolNames(client)).toEqual(contextTools);
+    expect(await toolNames(client)).toEqual(memoryTools);
     malformed = false;
     expect(await toolNames(client)).toEqual(allTools);
     expect(await client.callTool({ name: "skill_list" })).toEqual({ content: [{ type: "text", text: '{\n  "skills": []\n}' }] });
@@ -342,7 +342,7 @@ describe("Flux Skills MCP contract", () => {
         return fetch(url, init);
       },
     });
-    expect(await toolNames(client)).toEqual(contextTools);
+    expect(await toolNames(client)).toEqual(memoryTools);
     expect(await client.callTool({ name: "memory_search", arguments: { query: "release" } })).toMatchObject({
       content: [{ type: "text", text: expect.stringContaining("mem_1") }],
     });
@@ -360,9 +360,9 @@ describe("Flux Skills MCP contract", () => {
       });
       const changes: string[] = [];
       client.setNotificationHandler(ToolListChangedNotificationSchema, ({ method }) => { changes.push(method); });
-      expect(await toolNames(client)).toEqual(contextTools);
+      expect(await toolNames(client)).toEqual(memoryTools);
       await vi.advanceTimersByTimeAsync(5_999);
-      expect(await toolNames(client)).toEqual(contextTools);
+      expect(await toolNames(client)).toEqual(memoryTools);
       expect(probes).toBe(1);
       expect(changes).toEqual([]);
       await vi.advanceTimersByTimeAsync(1);
@@ -424,7 +424,7 @@ describe("Flux Skills MCP contract", () => {
           return Response.json(unknownRoute, { status: 404 });
         },
       });
-      expect(await toolNames(client)).toEqual(contextTools);
+      expect(await toolNames(client)).toEqual(memoryTools);
       expect(probes).toBe(2);
       await vi.advanceTimersByTimeAsync(2_000);
       expect(probes).toBe(3);
@@ -450,7 +450,7 @@ describe("Flux Skills MCP contract", () => {
           return Response.json({ error: "skills_unavailable" }, { status: 503, headers: { "retry-after": "8" } });
         },
       });
-      expect(await toolNames(client)).toEqual(contextTools);
+      expect(await toolNames(client)).toEqual(memoryTools);
       await client.close();
       await vi.advanceTimersByTimeAsync(60_000);
       expect(probes).toBe(1);
@@ -1026,7 +1026,7 @@ describe("Flux Skills MCP contract", () => {
     state.skills = "flag off";
     expect(await client.callTool({ name: "skill_get", arguments: { idOrName: skill.id, path: filePath } })).toEqual(skillsUnavailable);
     expect(changes).toEqual(["notifications/tools/list_changed"]);
-    expect(await toolNames(client)).toEqual(contextTools);
+    expect(await toolNames(client)).toEqual(memoryTools);
     state.skills = "on";
     expect(await toolNames(client)).toEqual(allTools);
   });
@@ -1039,7 +1039,7 @@ describe("Flux Skills MCP contract", () => {
     state.skills = "flag off";
     expect(await client.callTool({ name: "skill_revise", arguments: revision })).toEqual(proposalsUnavailable);
     expect(gw.proposals).toEqual([]);
-    expect(await toolNames(client)).toEqual(contextTools);
+    expect(await toolNames(client)).toEqual(memoryTools);
   });
 
   it("rejects an invalid version and paths that could escape the skill route before sending requests", async () => {
